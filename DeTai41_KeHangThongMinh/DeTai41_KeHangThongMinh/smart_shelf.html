@@ -1,0 +1,1636 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Smart Shelf · Hệ thống Giám sát và mô phỏng kệ hàng</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-canvas: #f8fafc;
+      --border-subtle: #e2e8f0;
+    }
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: var(--bg-canvas);
+      color: #0f172a;
+      -webkit-font-smoothing: antialiased;
+    }
+    .font-mono-tech {
+      font-family: 'JetBrains Mono', monospace;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #0d9488;
+      cursor: pointer;
+      border: 2px solid #ffffff;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.3);
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- TOP NAVIGATION BAR -->
+  <header class="bg-slate-950 text-white px-4 py-3 sticky top-0 z-20 border-b border-slate-800">
+    <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        
+        <div>
+          <h1 class="text-sm sm:text-base font-semibold tracking-tight text-slate-100">Smart Shelf · Mô phỏng Đồng bộ 2 Chiều Kệ hàng</h1>
+          <p class="text-[11px] text-slate-400 font-mono-tech">ESP32_SHELF_01 · Max 25 sp (5.00 kg)</p>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <div id="mqttStatusBadge" class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-900 text-slate-300 border border-slate-800 flex items-center gap-2">
+          <span id="mqttDot" class="w-2 h-2 rounded-full bg-amber-400"></span>
+          <span id="mqttStatusText">Đang kết nối MQTT...</span>
+        </div>
+
+        <button id="btnToggleMqtt" onclick="toggleMqttBridge()" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-teal-600 hover:bg-teal-500 text-white transition">
+          Kết nối MQTT Live
+        </button>
+
+        <button id="btnSound" onclick="toggleSound()" class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-300 transition">
+          Âm thanh: Bật
+        </button>
+
+        <button onclick="resetAll()" class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-300 transition">
+          Đặt lại
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- MAIN WORKSPACE -->
+  <main class="flex-1 max-w-7xl w-full mx-auto p-3 sm:p-5 space-y-4">
+
+    <!-- KPI METRICS ROW -->
+    <section class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <div class="bg-white rounded-xl p-4 border border-slate-200/80 shadow-xs flex items-start justify-between">
+        <div>
+          <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Tồn kho</span>
+          <div class="flex items-baseline gap-1.5 mt-1">
+            <span id="statStock" class="text-2xl sm:text-3xl font-bold font-mono-tech text-slate-900">25</span>
+            <span class="text-xs font-medium text-slate-400">/ 25 sp</span>
+          </div>
+          <p id="statStockSub" class="text-xs font-medium text-emerald-600 mt-1">100% · Bình thường</p>
+        </div>
+        <span id="statPercent" class="px-2 py-0.5 rounded-md text-xs font-mono-tech font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">100%</span>
+      </div>
+
+      <div class="bg-white rounded-xl p-4 border border-slate-200/80 shadow-xs flex items-start justify-between">
+        <div>
+          <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Khối lượng HX711</span>
+          <p id="statWeight" class="text-2xl sm:text-3xl font-bold font-mono-tech text-slate-900 mt-1">5.00 kg</p>
+          <p class="text-xs text-slate-400 mt-1 font-mono-tech">0.20 kg / sản phẩm</p>
+        </div>
+        <span class="px-2 py-0.5 rounded-md text-[11px] font-mono-tech font-semibold bg-slate-100 text-slate-600">5KG</span>
+      </div>
+
+      <div class="bg-white rounded-xl p-4 border border-slate-200/80 shadow-xs flex items-start justify-between">
+        <div>
+          <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Môi trường DHT22</span>
+          <div class="flex items-baseline gap-2 mt-1">
+            <span id="statTemp" class="text-2xl font-bold font-mono-tech text-slate-900">26.0°C</span>
+            <span class="text-slate-300">/</span>
+            <span id="statHum" class="text-2xl font-bold font-mono-tech text-slate-900">38%</span>
+          </div>
+          <p id="envNote" class="text-xs text-slate-400 mt-1">Ngưỡng an toàn &le; 40</p>
+        </div>
+        <span id="envTag" class="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-emerald-50 text-emerald-700">OK</span>
+      </div>
+
+      <div class="bg-white rounded-xl p-4 border border-slate-200/80 shadow-xs flex items-start justify-between">
+        <div>
+          <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Trạng thái hệ thống</span>
+          <p id="statMode" class="text-2xl font-bold font-mono-tech text-slate-900 mt-1">AUTO</p>
+          <p id="statStatusLabel" class="text-xs font-semibold text-emerald-600 mt-1">BÌNH THƯỜNG</p>
+        </div>
+        <span id="statPacket" class="px-2 py-0.5 rounded-md text-[11px] font-mono-tech font-semibold bg-slate-100 text-slate-600">#0</span>
+      </div>
+    </section>
+
+    <!-- 2D STORE SIMULATION & INTERACTIVE CONTROLS -->
+    <section class="bg-white rounded-xl border border-slate-200/80 shadow-xs overflow-hidden">
+      <div class="px-4 py-2.5 bg-slate-50/70 border-b border-slate-200/80 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <span class="font-semibold text-slate-700">Mô phỏng Cửa hàng Trực quan (2D)</span>
+        <div class="flex flex-wrap items-center gap-4 text-slate-500">
+          <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-blue-500"></span>Khách hàng</span>
+          <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-emerald-500"></span>Nhân viên bổ sung</span>
+          <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-rose-500"></span>Giảm đột ngột (&gt;400g)</span>
+        </div>
+      </div>
+
+      <div id="canvasWrapper" class="relative w-full h-[340px] sm:h-[390px] bg-[#FAF7F2]">
+        <canvas id="storeCanvas"></canvas>
+      </div>
+
+      <!-- CONTROLS PANEL -->
+      <div class="p-4 bg-slate-50/50 border-t border-slate-200/80 space-y-3">
+        <!-- Weight Slider -->
+        <div class="flex flex-col sm:flex-row sm:items-center gap-3">
+          <div class="flex items-center gap-2 shrink-0">
+            <span class="text-xs font-semibold text-slate-700">Tải trọng Loadcell:</span>
+            <span id="sliderReadout" class="px-2 py-0.5 rounded bg-teal-50 text-teal-700 border border-teal-200 text-xs font-mono-tech font-semibold">
+              5.00 kg · 25 sp
+            </span>
+          </div>
+          <div class="flex-1 flex items-center gap-2.5">
+            <span class="text-[11px] font-mono-tech text-slate-400">0kg</span>
+            <input id="weightSlider" type="range" min="0" max="5" step="0.2" value="5.0" oninput="onSliderInput(this.value)"
+              class="flex-1 h-1.5 bg-slate-200 rounded-lg appearance-none cursor-pointer">
+            <span class="text-[11px] font-mono-tech text-slate-400">5kg</span>
+          </div>
+        </div>
+
+        <!-- Action Bar -->
+        <div class="pt-3 border-t border-slate-200/70 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="text-xs font-semibold text-slate-700">Số lượng:</span>
+            <div class="inline-flex items-center rounded-lg border border-slate-300 bg-white overflow-hidden">
+              <button onclick="adjustCustomQty(-1)" class="px-2.5 py-1 text-xs font-bold text-slate-600 hover:bg-slate-100 transition">−</button>
+              <input id="customQtyInput" type="number" min="1" max="25" value="2" onchange="setCustomQty(this.value)"
+                class="w-11 text-center py-1 text-xs font-bold font-mono-tech text-slate-900 border-x border-slate-200 focus:outline-none">
+              <button onclick="adjustCustomQty(1)" class="px-2.5 py-1 text-xs font-bold text-slate-600 hover:bg-slate-100 transition">+</button>
+            </div>
+
+            <div class="flex items-center gap-1">
+              <button onclick="setCustomQty(1)" class="px-2 py-1 rounded-md text-xs font-medium bg-white border border-slate-200 hover:bg-slate-100 text-slate-600">1</button>
+              <button onclick="setCustomQty(3)" class="px-2 py-1 rounded-md text-xs font-medium bg-white border border-slate-200 hover:bg-slate-100 text-slate-600">3</button>
+              <button onclick="setCustomQty(5)" class="px-2 py-1 rounded-md text-xs font-medium bg-white border border-slate-200 hover:bg-slate-100 text-slate-600">5</button>
+              <button onclick="setCustomQty(10)" class="px-2 py-1 rounded-md text-xs font-medium bg-white border border-slate-200 hover:bg-slate-100 text-slate-600">10</button>
+            </div>
+
+            <label class="inline-flex items-center gap-1.5 text-xs text-slate-600 cursor-pointer select-none ml-1">
+              <input id="chkLegitPurchase" type="checkbox" checked class="rounded text-teal-600 focus:ring-0">
+              <span>Thanh toán hợp lệ</span>
+            </label>
+          </div>
+
+          <div class="grid grid-cols-3 gap-2">
+            <button onclick="executeCustomAction('BUY')" class="px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition">
+              <span id="btnBuyLabel">Khách mua 2 sp</span>
+            </button>
+            <button onclick="executeCustomAction('RESTOCK')" class="px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition">
+              <span id="btnRestockLabel">Châm thêm 2 sp</span>
+            </button>
+            <button onclick="executeCustomAction('THEFT')" class="px-3 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold transition">
+              <span id="btnTheftLabel">Giật trộm 2 sp</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SCENARIO TESTING & HARDWARE MONITOR -->
+    <section class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+      <div class="lg:col-span-7 bg-white rounded-xl p-4 border border-slate-200/80 shadow-xs flex flex-col justify-between space-y-4">
+        <div class="space-y-3">
+          <div class="flex items-center justify-between">
+            <h2 class="text-sm font-semibold text-slate-800">Kiểm thử Kịch bản &amp; Lệnh Điều khiển</h2>
+            <span class="text-[11px] font-mono-tech text-slate-400">smart-shelf/command</span>
+          </div>
+
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <button onclick="runScenario('normal')" class="py-2 px-2.5 rounded-lg bg-slate-50 hover:bg-emerald-50 text-slate-700 hover:text-emerald-700 border border-slate-200 hover:border-emerald-200 text-xs font-medium transition">
+              Bình thường (100%)
+            </button>
+            <button onclick="runScenario('warning')" class="py-2 px-2.5 rounded-lg bg-slate-50 hover:bg-amber-50 text-slate-700 hover:text-amber-700 border border-slate-200 hover:border-amber-200 text-xs font-medium transition">
+              Lưu ý (&le;30%)
+            </button>
+            <button onclick="runScenario('low')" class="py-2 px-2.5 rounded-lg bg-slate-50 hover:bg-orange-50 text-slate-700 hover:text-orange-700 border border-slate-200 hover:border-orange-200 text-xs font-medium transition">
+              Sắp hết (&le;15%)
+            </button>
+            <button onclick="runScenario('empty')" class="py-2 px-2.5 rounded-lg bg-slate-50 hover:bg-rose-50 text-slate-700 hover:text-rose-700 border border-slate-200 hover:border-rose-200 text-xs font-medium transition">
+              Hết hàng (0%)
+            </button>
+            <button onclick="runScenario('theft')" class="py-2 px-2.5 rounded-lg bg-slate-50 hover:bg-rose-50 text-slate-700 hover:text-rose-700 border border-slate-200 hover:border-rose-200 text-xs font-medium transition">
+              Chống trộm ISR
+            </button>
+            <button onclick="runScenario('temp')" class="py-2 px-2.5 rounded-lg bg-slate-50 hover:bg-orange-50 text-slate-700 hover:text-orange-700 border border-slate-200 hover:border-orange-200 text-xs font-medium transition">
+              Nhiệt độ &gt; 40°C
+            </button>
+            <button onclick="runScenario('hum')" class="py-2 px-2.5 rounded-lg bg-slate-50 hover:bg-sky-50 text-slate-700 hover:text-sky-700 border border-slate-200 hover:border-sky-200 text-xs font-medium transition">
+              Độ ẩm &gt; 40%
+            </button>
+            <button onclick="runScenario('offline')" class="py-2 px-2.5 rounded-lg bg-slate-50 hover:bg-slate-200 text-slate-700 border border-slate-200 text-xs font-medium transition">
+              Mất kết nối (&gt;30s)
+            </button>
+          </div>
+
+          <div class="pt-3 border-t border-slate-100">
+            <span class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-2">Lệnh Downlink SV3</span>
+            <div class="flex flex-wrap gap-1.5">
+              <button onclick="sendSv3Command('OFF_BUZZER')" class="px-2.5 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-white font-mono-tech text-[11px] transition">OFF_BUZZER</button>
+              <button onclick="sendSv3Command('ON_BUZZER')" class="px-2.5 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-white font-mono-tech text-[11px] transition">ON_BUZZER</button>
+              <button onclick="sendSv3Command('RESET_ALERT')" class="px-2.5 py-1 rounded-md bg-teal-700 hover:bg-teal-600 text-white font-mono-tech text-[11px] transition">RESET_ALERT</button>
+              <button onclick="sendSv3Command('ON_LED')" class="px-2.5 py-1 rounded-md bg-slate-700 hover:bg-slate-600 text-white font-mono-tech text-[11px] transition">ON_LED</button>
+              <button onclick="sendSv3Command('OFF_LED')" class="px-2.5 py-1 rounded-md bg-slate-700 hover:bg-slate-600 text-white font-mono-tech text-[11px] transition">OFF_LED</button>
+              <button onclick="sendSv3Command('SET_AUTO')" class="px-2.5 py-1 rounded-md bg-indigo-700 hover:bg-indigo-600 text-white font-mono-tech text-[11px] transition">SET_AUTO</button>
+              <button onclick="sendSv3Command('SET_MANUAL')" class="px-2.5 py-1 rounded-md bg-indigo-700 hover:bg-indigo-600 text-white font-mono-tech text-[11px] transition">SET_MANUAL</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="space-y-2">
+          <div id="scenarioResult" class="px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium">
+            Hệ thống hoạt động ổn định (25 sp · 5.00 kg).
+          </div>
+          <div id="analyticsBox" class="px-3 py-2 rounded-lg bg-slate-50 border border-slate-200/80 text-xs text-slate-600">
+            <strong class="text-slate-800">Dự báo tiêu thụ:</strong> Đang thu thập mẫu...
+          </div>
+        </div>
+      </div>
+
+      <!-- Hardware Monitor -->
+      <div class="lg:col-span-5 bg-white rounded-xl p-4 border border-slate-200/80 shadow-xs flex flex-col justify-between">
+        <div>
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="text-sm font-semibold text-slate-800">Trạng thái Phần cứng IoT</h2>
+            <span class="text-[11px] font-mono-tech text-slate-400">GPIO Map</span>
+          </div>
+          <div id="deviceList" class="divide-y divide-slate-100 text-xs"></div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2 mt-4 pt-3 border-t border-slate-100">
+          <button onclick="toggleHardware('esp32')" class="py-2 px-3 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition">
+            Ngắt / Nối ESP32
+          </button>
+          <button onclick="toggleHardware('hx711')" class="py-2 px-3 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition">
+            Ngắt / Nối HX711
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- TELEMETRY CHART & EVENT LOGS -->
+    <section class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+      <div class="lg:col-span-7 bg-white rounded-xl p-4 border border-slate-200/80 shadow-xs flex flex-col">
+        <div class="flex items-center justify-between mb-2">
+          <h2 class="text-sm font-semibold text-slate-800">Biểu đồ Tồn kho &amp; Nhiệt độ</h2>
+          <div class="flex items-center gap-4 text-[11px] font-medium">
+            <span class="flex items-center gap-1.5 text-teal-700"><span class="w-2 h-2 rounded-full bg-teal-500"></span>Tồn kho (sp)</span>
+            <span class="flex items-center gap-1.5 text-amber-700"><span class="w-2 h-2 rounded-full bg-amber-500"></span>Nhiệt độ (°C)</span>
+          </div>
+        </div>
+        <div id="chartWrapper" class="w-full h-[200px]">
+          <canvas id="telemetryChart"></canvas>
+        </div>
+      </div>
+
+      <div class="lg:col-span-5 bg-white rounded-xl p-4 border border-slate-200/80 shadow-xs flex flex-col">
+        <div class="flex items-center justify-between mb-2">
+          <h2 class="text-sm font-semibold text-slate-800">Nhật ký Sự kiện (Alert_Logs)</h2>
+          <div class="flex items-center gap-2">
+            <button onclick="exportCsv()" class="px-2.5 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-medium transition">
+              Xuất CSV
+            </button>
+            <button onclick="clearLogs()" class="text-xs text-slate-400 hover:text-slate-600 font-medium">Xóa</button>
+          </div>
+        </div>
+        <div id="activityLog" class="flex-1 max-h-[200px] overflow-y-auto space-y-1.5 pr-1 text-xs"></div>
+      </div>
+    </section>
+
+  </main>
+
+  <script>
+    // =========================================================================
+    // 1. CẤU HÌNH ĐỒNG BỘ SV3 & WOKWI
+    // =========================================================================
+    const SV3_CONFIG = {
+      device_id: "ESP32_SHELF_01",
+      broker_wss: "wss://broker.hivemq.com:8884/mqtt",
+      base_topic: "smart-shelf",
+      capacity_qty: 25,
+      capacity_weight_kg: 5.0,
+      weight_per_item_kg: 0.2,
+      low_percent: 15,
+      warning_percent: 30,
+      recovery_percent: 20,
+      stale_ms: 15000,
+      watchdog_ms: 30000
+    };
+
+    const TIER_PRODUCTS = [
+      { count: 6, kind: 'MILK',   primary: '#38bdf8', secondary: '#0284c7', name: 'Sữa tươi TH 1L',   price: 12000, priceText: '12.000đ' },
+      { count: 6, kind: 'CAN',    primary: '#fb7185', secondary: '#e11d48', name: 'Nước ngọt Cola',   price: 10000, priceText: '10.000đ' },
+      { count: 6, kind: 'CEREAL', primary: '#fbbf24', secondary: '#d97706', name: 'Ngũ cốc Yến mạch', price: 25000, priceText: '25.000đ' },
+      { count: 7, kind: 'SNACK',  primary: '#34d399', secondary: '#059669', name: 'Snack Khoai tây',  price: 15000, priceText: '15.000đ' }
+    ];
+
+    const state = {
+      mqttConnected: false,
+      lastRemoteTelemetryAt: 0,
+      weightKg: 5.0,
+      stockQty: 25,
+      visualQty: 25,
+      temperature: 26.0,
+      humidity: 38.0,
+      packetId: 0,
+      controlMode: 'AUTO',
+      manualLed: null,
+      isMuted: false,
+      theftAlert: false,
+      intrReason: 0,
+      envAlert: false,
+      buzzerOn: false,
+      ledOn: false,
+      espOnline: true,
+      hx711Online: true,
+      soundEnabled: true,
+      customQty: 2,
+      posFlashTimer: 0,
+      actors: [],
+      series: [],
+      logs: []
+    };
+
+    function getTakenItemsSummary(prevQty, newQty) {
+      const pickedNames = new Set();
+      let totalMoney = 0;
+      let idx = 0;
+      for (const spec of TIER_PRODUCTS) {
+        for (let b = 0; b < spec.count; b++) {
+          if (idx >= newQty && idx < prevQty) {
+            pickedNames.add(spec.name);
+            totalMoney += spec.price;
+          }
+          idx++;
+        }
+      }
+      return {
+        names: pickedNames.size > 0 ? Array.from(pickedNames).join(', ') : 'Sản phẩm tổng hợp',
+        formattedTotal: totalMoney.toLocaleString('vi-VN') + 'đ'
+      };
+    }
+
+    // =========================================================================
+    // 2. BỘ PHÂN TÍCH DỰ BÁO TIÊU THỤ (SV3 ANALYTICS)
+    // =========================================================================
+    function sv3Analytics(rows, stale, status, gapMs = 30000) {
+      let run = [];
+      for (const r of rows) {
+        if (!r.sensor_ok) { run = []; continue; }
+        const prev = run[run.length - 1];
+        if (prev && (r.stock_qty > prev.stock_qty || r.timestamp - prev.timestamp > gapMs)) run = [];
+        run.push(r);
+      }
+      const unavailable = reason => ({ rate: null, eta: null, reason });
+      if (stale || status === 'fault' || status === 'offline' || status === 'anomaly') {
+        return unavailable('Dữ liệu trực tiếp lỗi hoặc đang có cảnh báo bất thường');
+      }
+      if (run.length < 3) return unavailable('Cần tối thiểu 3 mẫu liên tiếp sau bổ sung');
+      const first = run[0], last = run[run.length - 1];
+      const dt = last.timestamp - first.timestamp;
+      const delta = first.stock_qty - last.stock_qty;
+      if (dt < 60000) return unavailable(`Đang thu thập dữ liệu (${Math.round(dt / 1000)}s / 60s)`);
+      if (delta <= 0) return unavailable('Chưa ghi nhận biến động giảm tồn kho');
+      const rate = delta / (dt / 3600000);
+      return { rate, eta: last.stock_qty / rate, reason: `Từ ${run.length} mẫu hợp lệ` };
+    }
+
+    // =========================================================================
+    // 3. ÂM THANH PHẢN HỒI
+    // =========================================================================
+    let audioCtx = null;
+    function playBeep(freq = 520, duration = 0.12, type = 'sine') {
+      if (!state.soundEnabled) return;
+      try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+        gain.gain.setValueAtTime(0.07, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + duration);
+      } catch (e) {}
+    }
+
+    function toggleSound() {
+      state.soundEnabled = !state.soundEnabled;
+      document.getElementById('btnSound').textContent = state.soundEnabled ? 'Âm thanh: Bật' : 'Âm thanh: Tắt';
+    }
+
+    // =========================================================================
+    // 4. CẦU NỐI MQTT WEBSOCKET (DONG BO 2 CHIEU WOKWI <-> WEB)
+    // =========================================================================
+    let mqttClient = null;
+    function toggleMqttBridge() {
+      if (mqttClient) {
+        mqttClient.end();
+        mqttClient = null;
+        state.mqttConnected = false;
+        updateMqttBadge();
+        addLog('Ngắt kết nối MQTT Broker, chuyển sang chế độ Cục bộ.', 'SYSTEM');
+        return;
+      }
+
+      document.getElementById('mqttStatusText').textContent = 'Đang kết nối...';
+      mqttClient = mqtt.connect(SV3_CONFIG.broker_wss, {
+        clientId: 'SV3_MiniMart_' + Math.random().toString(16).substring(2, 8),
+        connectTimeout: 6000,
+        reconnectPeriod: 4000
+      });
+
+      mqttClient.on('connect', () => {
+        state.mqttConnected = true;
+        updateMqttBadge();
+        mqttClient.subscribe(`${SV3_CONFIG.base_topic}/telemetry`);
+        mqttClient.subscribe(`${SV3_CONFIG.base_topic}/command`);
+        mqttClient.subscribe(`${SV3_CONFIG.base_topic}/status`);
+        addLog('Kết nối thành công MQTT Live 2 chiều (broker.hivemq.com).', 'SYSTEM');
+      });
+
+      mqttClient.on('message', (topic, message) => {
+        const raw = message.toString();
+        if (topic === `${SV3_CONFIG.base_topic}/command`) {
+          applyCommandLocal(raw, 'MQTT / SV3');
+        } else if (topic === `${SV3_CONFIG.base_topic}/status`) {
+          try {
+            const st = JSON.parse(raw);
+            if (st.status === 'offline') {
+              state.espOnline = false;
+              updateDashboardUI();
+            }
+          } catch (e) {}
+        } else if (topic === `${SV3_CONFIG.base_topic}/telemetry`) {
+          try {
+            const data = JSON.parse(raw);
+            if (data.source_sim) return; // Bo qua goi do chinh Web nay phat ra
+
+            state.espOnline = true;
+            state.lastRemoteTelemetryAt = Date.now();
+
+            const newW = Math.max(0, Math.min(SV3_CONFIG.capacity_weight_kg, Number(data.weight_kg ?? state.weightKg)));
+            const newQ = Math.max(0, Math.min(SV3_CONFIG.capacity_qty, Math.round(data.stock_qty ?? (newW / SV3_CONFIG.weight_per_item_kg))));
+            const temp = Number(data.temperature ?? state.temperature);
+            const hum = Number(data.humidity ?? state.humidity);
+            const theft = Boolean(data.theft_alert);
+
+            if (data.packet_id) state.packetId = data.packet_id;
+
+            // Dong bo trang thai coi va LED truc tiep tu ESP32
+            if (typeof data.buzzer_status === 'boolean') {
+              state.buzzerOn = data.buzzer_status;
+              if (!data.buzzer_status && (theft || temp > 40 || hum > 40 || newQ === 0)) {
+                state.isMuted = true;
+              } else if (data.buzzer_status) {
+                state.isMuted = false;
+              }
+            }
+
+            // Cap nhat trang thai bao dong trom 2 chieu (bat/tat theo ESP32)
+            state.theftAlert = theft;
+            state.intrReason = data.intr_reason || 0;
+
+            applyShelfChange(newW, newQ, temp, hum, theft, false, true);
+          } catch (err) {}
+        }
+      });
+
+      mqttClient.on('error', () => { state.mqttConnected = false; updateMqttBadge(); });
+      mqttClient.on('close', () => { state.mqttConnected = false; updateMqttBadge(); });
+    }
+
+    function updateMqttBadge() {
+      const badge = document.getElementById('mqttStatusBadge');
+      const dot = document.getElementById('mqttDot');
+      const text = document.getElementById('mqttStatusText');
+      const btn = document.getElementById('btnToggleMqtt');
+
+      if (state.mqttConnected) {
+        badge.className = 'px-2.5 py-1.5 rounded-lg text-xs font-medium bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 flex items-center gap-2';
+        dot.className = 'w-2 h-2 rounded-full bg-emerald-400 animate-ping';
+        text.textContent = 'MQTT Live (2-Way Sync)';
+        btn.textContent = 'Ngắt MQTT';
+        btn.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-600 hover:bg-rose-500 text-white transition';
+      } else {
+        badge.className = 'px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-900 text-slate-300 border border-slate-800 flex items-center gap-2';
+        dot.className = 'w-2 h-2 rounded-full bg-amber-400';
+        text.textContent = 'Simulator Cục bộ';
+        btn.textContent = 'Kết nối MQTT Live';
+        btn.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-teal-600 hover:bg-teal-500 text-white transition';
+      }
+    }
+
+    function publishTelemetryIfLive(isAlert) {
+      state.packetId++;
+      if (!state.mqttConnected || !mqttClient) return;
+      mqttClient.publish(`${SV3_CONFIG.base_topic}/telemetry`, JSON.stringify({
+        device_id: SV3_CONFIG.device_id,
+        packet_id: state.packetId,
+        temperature: state.temperature,
+        humidity: Math.round(state.humidity),
+        weight_kg: state.weightKg,
+        stock_qty: state.stockQty,
+        is_alert: isAlert,
+        theft_alert: state.theftAlert,
+        intr_reason: state.intrReason,
+        isr_latency_us: state.theftAlert ? 138 : 0,
+        led_status: state.ledOn ? 1 : 0,
+        buzzer_status: state.buzzerOn,
+        source_sim: true
+      }), { qos: 1 });
+    }
+
+    function publishEventIfLive(kind, detail, actor = 'Simulator') {
+      if (!state.mqttConnected || !mqttClient) return;
+      mqttClient.publish(`${SV3_CONFIG.base_topic}/events`, JSON.stringify({
+        device_id: SV3_CONFIG.device_id,
+        kind,
+        detail,
+        actor,
+        source: 'WebSim'
+      }), { qos: 1 });
+    }
+
+    function sendSv3Command(cmd) {
+      applyCommandLocal(cmd, 'Web Demo');
+      if (state.mqttConnected && mqttClient) {
+        mqttClient.publish(`${SV3_CONFIG.base_topic}/command`, cmd, { qos: 1 });
+      }
+    }
+
+    function applyCommandLocal(cmd, source) {
+      let cleanCmd = cmd.trim();
+      if (cleanCmd.startsWith('{')) {
+        try {
+          const parsed = JSON.parse(cleanCmd);
+          if (parsed.command) cleanCmd = parsed.command;
+        } catch (e) {}
+      }
+
+      if (cleanCmd === 'OFF_BUZZER' || cleanCmd === 'MUTE_ALARM') {
+        state.isMuted = true;
+        state.buzzerOn = false;
+        addLog(`[${cleanCmd}] Tắt còi Buzzer đồng bộ (${source})`, 'MUTE');
+      } else if (cleanCmd === 'ON_BUZZER') {
+        state.isMuted = false;
+        state.buzzerOn = true;
+        addLog(`[${cleanCmd}] Kích hoạt còi Buzzer (${source})`, 'COMMAND');
+      } else if (cleanCmd === 'RESET_ALERT' || cleanCmd === 'RESET_ALARM') {
+        state.isMuted = false;
+        state.theftAlert = false;
+        state.intrReason = 0;
+        state.buzzerOn = false;
+        if (state.temperature > 40) state.temperature = 27.0;
+        if (state.humidity > 40) state.humidity = 38.0;
+        addLog(`[${cleanCmd}] Xóa trạng thái cảnh báo (${source})`, 'ANOMALY_CLEARED');
+        publishEventIfLive('ANOMALY_CLEARED', `Reset cảnh báo bởi ${source}`, source);
+      } else if (cleanCmd === 'ON_LED') {
+        state.controlMode = 'MANUAL';
+        state.manualLed = true;
+        addLog(`[${cleanCmd}] Bật đèn LED thủ công (${source})`, 'COMMAND');
+      } else if (cleanCmd === 'OFF_LED') {
+        state.controlMode = 'MANUAL';
+        state.manualLed = false;
+        addLog(`[${cleanCmd}] Tắt đèn LED thủ công (${source})`, 'COMMAND');
+      } else if (cleanCmd === 'SET_AUTO') {
+        state.controlMode = 'AUTO';
+        state.manualLed = null;
+        addLog(`[${cleanCmd}] Chuyển sang chế độ AUTO`, 'MODE');
+      } else if (cleanCmd === 'SET_MANUAL') {
+        state.controlMode = 'MANUAL';
+        state.manualLed = state.ledOn;
+        addLog(`[${cleanCmd}] Chuyển sang chế độ MANUAL`, 'MODE');
+      } else if (cleanCmd === 'ENV_ALARM_ON') {
+        state.envAlert = true;
+        state.isMuted = false;
+      } else if (cleanCmd === 'ENV_ALARM_OFF') {
+        state.envAlert = false;
+      }
+      updateDashboardUI();
+    }
+
+    // =========================================================================
+    // 5. LOGIC NGƯỠNG SV3 & TƯƠNG TÁC KỆ HÀNG
+    // =========================================================================
+    function evaluateSv3State() {
+      const pct = (state.stockQty / SV3_CONFIG.capacity_qty) * 100;
+      state.envAlert = state.temperature > 40.0 || state.humidity > 40.0;
+
+      const isEmpty = state.stockQty === 0;
+      const isLow = state.stockQty > 0 && pct <= SV3_CONFIG.low_percent;
+      const isWarning = pct > SV3_CONFIG.low_percent && pct <= SV3_CONFIG.warning_percent;
+
+      let sv3Status = 'normal';
+      if (!state.espOnline) sv3Status = 'offline';
+      else if (!state.hx711Online) sv3Status = 'fault';
+      else if (state.theftAlert || state.envAlert) sv3Status = 'anomaly';
+
+      const autoLed = state.theftAlert || state.envAlert || isEmpty || isLow || isWarning;
+      const autoBuzzer = (state.theftAlert || state.envAlert || isEmpty) && !state.isMuted;
+
+      state.ledOn = (state.controlMode === 'MANUAL' && state.manualLed !== null) ? state.manualLed : autoLed;
+      state.buzzerOn = autoBuzzer;
+
+      return { pct, sv3Status, isEmpty, isLow, isWarning, isAlert: sv3Status === 'anomaly' || isEmpty || isLow || isWarning };
+    }
+
+    function applyShelfChange(newWeight, newQty, temp, hum, triggeredTheft, forceLegit = false, fromRemote = false) {
+      const prevQty = state.stockQty;
+      const prevEnv = state.envAlert;
+      const diffQty = newQty - prevQty;
+
+      state.weightKg = newWeight;
+      state.stockQty = newQty;
+      state.temperature = temp;
+      state.humidity = hum;
+
+      if (!fromRemote && !forceLegit && diffQty <= -3) triggeredTheft = true;
+
+      if (triggeredTheft) {
+        state.theftAlert = true;
+        state.intrReason = diffQty < 0 ? 2 : 1;
+        if (!fromRemote) state.isMuted = false;
+      } else if (diffQty > 0 || !fromRemote) {
+        state.theftAlert = false;
+        state.intrReason = 0;
+      }
+
+      const st = evaluateSv3State();
+
+      if (diffQty < 0) {
+        const taken = Math.abs(diffQty);
+        const summary = getTakenItemsSummary(prevQty, newQty);
+        if (triggeredTheft) {
+          spawnActor('THIEF', taken, newQty, summary.formattedTotal);
+          addLog(`Giảm đột ngột ${taken} sp [${summary.names}] (${(taken * 0.2).toFixed(2)} kg > 400g)`, 'ANOMALY');
+          if (!fromRemote) publishEventIfLive('ANOMALY', `Ngắt lý do 2 - Giảm đột ngột ${taken} sp`);
+          playBeep(880, 0.25, 'sawtooth');
+        } else {
+          spawnActor('CUSTOMER', taken, newQty, summary.formattedTotal);
+          addLog(`Khách mua ${taken} sp [${summary.names}] · Thanh toán ${summary.formattedTotal}`, 'SALE');
+          playBeep(523.25, 0.1, 'sine');
+        }
+      } else if (diffQty > 0) {
+        spawnActor('STAFF', diffQty, newQty);
+        addLog(`Bổ sung +${diffQty} sp lên kệ (Tổng ${newQty} sp · ${newWeight.toFixed(2)} kg)`, 'RESTOCK');
+        if (!fromRemote) publishEventIfLive('ANOMALY_CLEARED', `Bổ sung +${diffQty} sp`);
+        playBeep(659.25, 0.12, 'triangle');
+      } else if (triggeredTheft && state.actors.every(a => a.type !== 'THIEF')) {
+        spawnActor('THIEF', 0, newQty);
+        addLog('Cảm biến chống trộm GPIO 19: Phát hiện tác động mạnh lên kệ!', 'ANOMALY');
+        if (!fromRemote) publishEventIfLive('ANOMALY', 'Ngắt lý do 1 - Cảm biến chống trộm');
+        playBeep(880, 0.25, 'sawtooth');
+      }
+
+      if (state.envAlert && !prevEnv) {
+        const reasons = [];
+        if (temp > 40) reasons.push(`Nhiệt độ ${temp.toFixed(1)}°C > 40°C`);
+        if (hum > 40) reasons.push(`Độ ẩm ${hum.toFixed(1)}% > 40%`);
+        addLog(`Cảnh báo môi trường: ${reasons.join(' & ')}`, 'ANOMALY');
+        if (!fromRemote) {
+          publishEventIfLive('ANOMALY', reasons.join(' | '));
+          if (state.mqttConnected && mqttClient) mqttClient.publish(`${SV3_CONFIG.base_topic}/command`, 'ENV_ALARM_ON', { qos: 1 });
+        }
+      } else if (!state.envAlert && prevEnv && !fromRemote) {
+        if (state.mqttConnected && mqttClient) mqttClient.publish(`${SV3_CONFIG.base_topic}/command`, 'ENV_ALARM_OFF', { qos: 1 });
+      }
+
+      if (!fromRemote) publishTelemetryIfLive(st.isAlert);
+      updateDashboardUI();
+    }
+
+    function onSliderInput(val) {
+      if (!state.hx711Online) {
+        addLog('Cảm biến HX711 đang ngắt kết nối.', 'FAULT');
+        return;
+      }
+      const w = parseFloat(val);
+      const q = Math.round(w / SV3_CONFIG.weight_per_item_kg);
+      applyShelfChange(w, q, state.temperature, state.humidity, false, false, false);
+    }
+
+    function setCustomQty(val) {
+      const q = Math.max(1, Math.min(SV3_CONFIG.capacity_qty, parseInt(val, 10) || 1));
+      state.customQty = q;
+      document.getElementById('customQtyInput').value = q;
+      document.getElementById('btnBuyLabel').textContent = `Khách mua ${q} sp`;
+      document.getElementById('btnRestockLabel').textContent = `Châm thêm ${q} sp`;
+      document.getElementById('btnTheftLabel').textContent = `Giật trộm ${q} sp`;
+    }
+
+    function adjustCustomQty(delta) { setCustomQty(state.customQty + delta); }
+
+    function executeCustomAction(action) {
+      const qty = state.customQty;
+      if (action === 'BUY') {
+        if (state.stockQty === 0) {
+          addLog('Kệ đã hết hàng (0 sp).', 'OUT_OF_STOCK');
+          return;
+        }
+        const actualBuy = Math.min(qty, state.stockQty);
+        const newQty = state.stockQty - actualBuy;
+        const isLegit = document.getElementById('chkLegitPurchase').checked;
+        applyShelfChange(+(newQty * SV3_CONFIG.weight_per_item_kg).toFixed(2), newQty, state.temperature, state.humidity, !isLegit, isLegit, false);
+      } else if (action === 'RESTOCK') {
+        if (state.stockQty >= SV3_CONFIG.capacity_qty) {
+          addLog('Kệ hàng đã đạt sức chứa tối đa (25 sp).', 'SYSTEM');
+          return;
+        }
+        const actualAdd = Math.min(qty, SV3_CONFIG.capacity_qty - state.stockQty);
+        const newQty = state.stockQty + actualAdd;
+        applyShelfChange(+(newQty * SV3_CONFIG.weight_per_item_kg).toFixed(2), newQty, state.temperature, state.humidity, false, true, false);
+      } else if (action === 'THEFT') {
+        if (state.stockQty === 0) return;
+        const actualSteal = Math.min(qty, state.stockQty);
+        const newQty = state.stockQty - actualSteal;
+        applyShelfChange(+(newQty * SV3_CONFIG.weight_per_item_kg).toFixed(2), newQty, state.temperature, state.humidity, true, false, false);
+      }
+    }
+
+    function runScenario(type) {
+      if (type === 'normal') {
+        state.theftAlert = false; state.envAlert = false; state.isMuted = false;
+        state.espOnline = true; state.hx711Online = true;
+        applyShelfChange(5.0, 25, 26.0, 38.0, false, true, false);
+      } else if (type === 'warning') {
+        state.theftAlert = false;
+        applyShelfChange(1.4, 7, state.temperature, state.humidity, false, true, false);
+      } else if (type === 'low') {
+        state.theftAlert = false;
+        applyShelfChange(0.6, 3, state.temperature, state.humidity, false, true, false);
+      } else if (type === 'empty') {
+        state.theftAlert = false; state.isMuted = false;
+        applyShelfChange(0.0, 0, state.temperature, state.humidity, false, true, false);
+      } else if (type === 'theft') {
+        const newQty = Math.max(0, state.stockQty - Math.min(state.stockQty, 3));
+        applyShelfChange(+(newQty * SV3_CONFIG.weight_per_item_kg).toFixed(2), newQty, state.temperature, state.humidity, true, false, false);
+      } else if (type === 'temp') {
+        state.isMuted = false;
+        applyShelfChange(state.weightKg, state.stockQty, 43.5, state.humidity, false, true, false);
+      } else if (type === 'hum') {
+        state.isMuted = false;
+        applyShelfChange(state.weightKg, state.stockQty, state.temperature, 66.0, false, true, false);
+      } else if (type === 'offline') {
+        state.espOnline = false;
+        addLog('Mất kết nối ESP32_SHELF_01 (> 30s Watchdog).', 'OFFLINE');
+        updateDashboardUI();
+      }
+    }
+
+    function toggleHardware(target) {
+      if (target === 'esp32') {
+        state.espOnline = !state.espOnline;
+        addLog(state.espOnline ? 'ESP32_SHELF_01 kết nối lại Wi-Fi & MQTT.' : 'Mất kết nối ESP32_SHELF_01 (Lưu đệm LittleFS).', state.espOnline ? 'ONLINE' : 'OFFLINE');
+      } else if (target === 'hx711') {
+        state.hx711Online = !state.hx711Online;
+        addLog(state.hx711Online ? 'Cảm biến HX711 hoạt động bình thường.' : 'Ngắt kết nối Load Cell HX711.', state.hx711Online ? 'ONLINE' : 'FAULT');
+      }
+      updateDashboardUI();
+    }
+
+    function resetAll() {
+      Object.assign(state, {
+        weightKg: 5.0, stockQty: 25, visualQty: 25, temperature: 26.0, humidity: 38.0,
+        packetId: 0, controlMode: 'AUTO', manualLed: null, isMuted: false,
+        theftAlert: false, intrReason: 0, envAlert: false, espOnline: true, hx711Online: true,
+        actors: [], series: []
+      });
+      publishTelemetryIfLive(false);
+      addLog('Đặt lại trạng thái mặc định của hệ thống (25 sp · 5.00 kg).', 'SYSTEM');
+      updateDashboardUI();
+    }
+
+    // =========================================================================
+    // 6. CẬP NHẬT GIAO DIỆN
+    // =========================================================================
+    function updateDashboardUI() {
+      const st = evaluateSv3State();
+
+      document.getElementById('statStock').textContent = state.stockQty;
+      document.getElementById('statPercent').textContent = `${Math.round(st.pct)}%`;
+      document.getElementById('statWeight').textContent = `${state.weightKg.toFixed(2)} kg`;
+      document.getElementById('statTemp').textContent = `${state.temperature.toFixed(1)}°C`;
+      document.getElementById('statHum').textContent = `${Math.round(state.humidity)}%`;
+      document.getElementById('statMode').textContent = state.controlMode;
+      document.getElementById('statPacket').textContent = `#${state.packetId}`;
+
+      document.getElementById('weightSlider').value = state.weightKg;
+      document.getElementById('sliderReadout').textContent = `${state.weightKg.toFixed(2)} kg · ${state.stockQty} sp`;
+
+      const statusLbl = document.getElementById('statStatusLabel');
+      const stockSub = document.getElementById('statStockSub');
+      const badgePct = document.getElementById('statPercent');
+      const resBox = document.getElementById('scenarioResult');
+
+      if (st.sv3Status === 'offline') {
+        statusLbl.textContent = 'OFFLINE (>30s)';
+        statusLbl.className = 'text-xs font-semibold text-rose-600 mt-1';
+        resBox.className = 'px-3 py-2 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium';
+        resBox.textContent = 'OFFLINE: Mất kết nối dữ liệu từ ESP32_SHELF_01 — Đang lưu đệm vào LittleFS.';
+      } else if (state.theftAlert) {
+        statusLbl.textContent = 'ANOMALY (ISR)';
+        statusLbl.className = 'text-xs font-semibold text-rose-600 mt-1';
+        resBox.className = 'px-3 py-2 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium';
+        resBox.textContent = 'ANOMALY: Kích hoạt ngắt ISR (Giảm đột ngột) — Chọn RESET_ALERT để xóa cảnh báo.';
+      } else if (state.envAlert) {
+        statusLbl.textContent = 'ANOMALY (MÔI TRƯỜNG)';
+        statusLbl.className = 'text-xs font-semibold text-orange-600 mt-1';
+        resBox.className = 'px-3 py-2 rounded-lg bg-orange-50 border border-orange-200 text-orange-800 text-xs font-medium';
+        resBox.textContent = `CẢNH BÁO MÔI TRƯỜNG: Nhiệt độ ${state.temperature.toFixed(1)}°C / Độ ẩm ${Math.round(state.humidity)}% vượt ngưỡng 40.`;
+      } else if (st.isEmpty) {
+        statusLbl.textContent = 'HẾT HÀNG (0%)';
+        statusLbl.className = 'text-xs font-semibold text-rose-600 mt-1';
+        resBox.className = 'px-3 py-2 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium';
+        resBox.textContent = 'HẾT HÀNG (0 sp): Kệ trống hoàn toàn — Kích hoạt LED & Còi cảnh báo.';
+      } else if (st.isLow) {
+        statusLbl.textContent = 'SẮP HẾT (≤15%)';
+        statusLbl.className = 'text-xs font-semibold text-amber-600 mt-1';
+        resBox.className = 'px-3 py-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-xs font-medium';
+        resBox.textContent = `SẮP HẾT HÀNG (${state.stockQty} sp · ${Math.round(st.pct)}%): Cần bổ sung lên ≥ 20% (5 sp) để phục hồi.`;
+      } else if (st.isWarning) {
+        statusLbl.textContent = 'LƯU Ý (≤30%)';
+        statusLbl.className = 'text-xs font-semibold text-yellow-600 mt-1';
+        resBox.className = 'px-3 py-2 rounded-lg bg-yellow-50 border border-yellow-200 text-yellow-800 text-xs font-medium';
+        resBox.textContent = `MỨC LƯU Ý (${state.stockQty} sp · ${Math.round(st.pct)}%): Tồn kho dưới ngưỡng 30% (7 sp).`;
+      } else {
+        statusLbl.textContent = 'BÌNH THƯỜNG';
+        statusLbl.className = 'text-xs font-semibold text-emerald-600 mt-1';
+        resBox.className = 'px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium';
+        resBox.textContent = `Hệ thống hoạt động ổn định (${state.stockQty} sp · ${state.weightKg.toFixed(2)} kg).`;
+      }
+
+      stockSub.textContent = `${Math.round(st.pct)}% · ${statusLbl.textContent}`;
+      stockSub.className = statusLbl.className;
+
+      badgePct.className = (st.isEmpty || state.theftAlert)
+        ? 'px-2 py-0.5 rounded-md text-xs font-mono-tech font-semibold bg-rose-50 text-rose-700 border border-rose-200'
+        : ((st.isLow || st.isWarning)
+          ? 'px-2 py-0.5 rounded-md text-xs font-mono-tech font-semibold bg-amber-50 text-amber-700 border border-amber-200'
+          : 'px-2 py-0.5 rounded-md text-xs font-mono-tech font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200');
+
+      document.getElementById('statTemp').className = state.temperature > 40
+        ? 'text-2xl font-bold font-mono-tech text-rose-600'
+        : 'text-2xl font-bold font-mono-tech text-slate-900';
+      document.getElementById('statHum').className = state.humidity > 40
+        ? 'text-2xl font-bold font-mono-tech text-rose-600'
+        : 'text-2xl font-bold font-mono-tech text-slate-900';
+
+      const envNote = document.getElementById('envNote');
+      const envTag = document.getElementById('envTag');
+      envNote.textContent = state.envAlert ? 'Vượt ngưỡng an toàn (>40)' : 'Ngưỡng an toàn ≤ 40';
+      envNote.className = state.envAlert ? 'text-xs font-semibold text-rose-600 mt-1' : 'text-xs text-slate-400 mt-1';
+      envTag.textContent = state.envAlert ? 'HIGH' : 'OK';
+      envTag.className = state.envAlert
+        ? 'px-2 py-0.5 rounded-md text-[11px] font-semibold bg-rose-50 text-rose-700'
+        : 'px-2 py-0.5 rounded-md text-[11px] font-semibold bg-emerald-50 text-emerald-700';
+
+      const ana = sv3Analytics(state.series, false, st.sv3Status, 30000);
+      const anaBox = document.getElementById('analyticsBox');
+      anaBox.innerHTML = ana.rate !== null
+        ? `<strong class="text-slate-800">Dự báo tiêu thụ:</strong> Tốc độ bán <strong>${ana.rate.toFixed(1)} sp/giờ</strong> · Hết hàng sau <strong>${(ana.eta * 60).toFixed(0)} phút</strong> (${ana.reason})`
+        : `<strong class="text-slate-800">Dự báo tiêu thụ:</strong> <span class="text-slate-500">${ana.reason}</span>`;
+
+      renderDeviceList();
+    }
+
+    function renderDeviceList() {
+      const devices = [
+        { name: 'ESP32 DevKitC v4 (Wi-Fi)', ok: state.espOnline, text: state.espOnline ? 'Online' : 'Offline' },
+        { name: 'Load Cell HX711 (GPIO 14/27)', ok: state.hx711Online, text: state.hx711Online ? 'Hoạt động' : 'Ngắt kết nối' },
+        { name: 'Cảm biến DHT22 (GPIO 26)', ok: !state.envAlert, text: state.envAlert ? 'Vượt ngưỡng >40' : 'Bình thường' },
+        { name: 'LED Cảnh báo (GPIO 4)', ok: !state.ledOn, alarm: state.ledOn, text: state.ledOn ? 'ĐANG SÁNG' : 'Tắt' },
+        { name: 'Còi Buzzer (GPIO 18)', ok: !state.buzzerOn, alarm: state.buzzerOn, text: state.buzzerOn ? 'ĐANG HÚ' : 'Tắt' }
+      ];
+
+      document.getElementById('deviceList').innerHTML = devices.map(d => {
+        const dotColor = d.alarm ? 'bg-rose-500 animate-ping' : (d.ok ? 'bg-emerald-500' : 'bg-rose-500');
+        const textColor = d.alarm ? 'text-rose-600 font-semibold' : (d.ok ? 'text-slate-700 font-medium' : 'text-rose-600 font-semibold');
+        return `
+          <div class="py-2 flex items-center justify-between gap-2">
+            <span class="text-slate-600">${d.name}</span>
+            <span class="flex items-center gap-2 font-mono-tech text-[11px] ${textColor}">
+              <span class="w-1.5 h-1.5 rounded-full ${dotColor}"></span>
+              <span>${d.text}</span>
+            </span>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function addLog(msg, kind = 'SYSTEM') {
+      const timeStr = new Date().toLocaleTimeString('vi-VN', { hour12: false });
+      state.logs.unshift({ time: timeStr, kind, detail: msg });
+      if (state.logs.length > 40) state.logs.pop();
+
+      const container = document.getElementById('activityLog');
+      const isDanger = ['ANOMALY', 'OUT_OF_STOCK', 'OFFLINE', 'FAULT'].includes(kind);
+      const isGood = ['SALE', 'RESTOCK', 'ANOMALY_CLEARED', 'ONLINE'].includes(kind);
+      const colorClass = isDanger
+        ? 'bg-rose-50/80 text-rose-900 border-rose-200'
+        : (isGood ? 'bg-emerald-50/60 text-emerald-950 border-emerald-200/80' : 'bg-slate-50 text-slate-700 border-slate-200/80');
+
+      const div = document.createElement('div');
+      div.className = `px-2.5 py-1.5 rounded-lg border flex items-start justify-between gap-2 ${colorClass}`;
+      div.innerHTML = `<span><code class="text-[10px] font-mono-tech px-1 py-0.5 rounded bg-black/5 mr-1.5">${kind}</code>${msg}</span><span class="font-mono-tech text-[10px] opacity-60 shrink-0">${timeStr}</span>`;
+      container.prepend(div);
+      if (container.children.length > 40) container.removeChild(container.lastChild);
+    }
+
+    function clearLogs() {
+      state.logs = [];
+      document.getElementById('activityLog').innerHTML = '';
+    }
+
+    function exportCsv() {
+      const cell = v => {
+        let s = v === null || v === undefined ? '' : String(v);
+        if (/^[\s]*[=+@-]/.test(s)) s = "'" + s;
+        return '"' + s.replace(/"/g, '""') + '"';
+      };
+      const headers = ['Thoi_gian', 'Device_ID', 'Kind', 'Detail'];
+      const rows = state.logs.map(l => [l.time, SV3_CONFIG.device_id, l.kind, l.detail]);
+      const csvContent = '\uFEFF' + [headers, ...rows].map(r => r.map(cell).join(',')).join('\r\n') + '\r\n';
+      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `sv3_alert_logs_${Date.now()}.csv`;
+      a.click();
+    }
+
+    // =========================================================================
+    // 7. BIỂU ĐỒ THỜI GIAN THỰC
+    // =========================================================================
+    const chartCanvas = document.getElementById('telemetryChart');
+    const chartCtx = chartCanvas.getContext('2d');
+    const chartWrapper = document.getElementById('chartWrapper');
+
+    function resizeChart() {
+      const rect = chartWrapper.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      chartCanvas.width = rect.width * dpr;
+      chartCanvas.height = rect.height * dpr;
+      chartCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      drawTelemetryChart();
+    }
+
+    new ResizeObserver(resizeChart).observe(chartWrapper);
+
+    function sampleSeriesTick() {
+      // Kiem tra Watchdog 30s khi dang ket noi MQTT Live
+      if (state.mqttConnected && state.lastRemoteTelemetryAt > 0 && (Date.now() - state.lastRemoteTelemetryAt > SV3_CONFIG.watchdog_ms)) {
+        if (state.espOnline) {
+          state.espOnline = false;
+          addLog('Qua 30s khong nhan goi tin tu Wokwi ESP32 (OFFLINE).', 'OFFLINE');
+        }
+      }
+
+      if (state.espOnline) {
+        // Chi tao dao dong nhiet do gia lap khi khong nhan du lieu thuc tu MQTT Live
+        if (!state.mqttConnected) {
+          const jitter = (Math.random() - 0.5) * 0.14;
+          state.temperature = +(Math.max(18, Math.min(50, state.temperature + jitter))).toFixed(1);
+        }
+        state.series.push({
+          timestamp: Date.now(),
+          stock_qty: state.stockQty,
+          weight_kg: state.weightKg,
+          temperature: state.temperature,
+          sensor_ok: state.hx711Online
+        });
+        if (state.series.length > 90) state.series.shift();
+        updateDashboardUI();
+      }
+      drawTelemetryChart();
+    }
+
+    function drawTelemetryChart() {
+      const rect = chartWrapper.getBoundingClientRect();
+      const W = rect.width;
+      const H = rect.height;
+      chartCtx.clearRect(0, 0, W, H);
+
+      const padL = 38, padR = 14, padT = 16, padB = 22;
+      const plotW = W - padL - padR;
+      const plotH = H - padT - padB;
+
+      chartCtx.strokeStyle = '#f1f5f9';
+      chartCtx.lineWidth = 1;
+      chartCtx.fillStyle = '#94a3b8';
+      chartCtx.font = '500 10px JetBrains Mono';
+      chartCtx.textAlign = 'right';
+      chartCtx.textBaseline = 'middle';
+
+      for (let i = 0; i <= 4; i++) {
+        const y = padT + (i * plotH) / 4;
+        chartCtx.beginPath();
+        chartCtx.moveTo(padL, y);
+        chartCtx.lineTo(W - padR, y);
+        chartCtx.stroke();
+        chartCtx.fillText(`${Math.round(25 - (i * 25) / 4)}sp`, padL - 6, y);
+      }
+
+      if (state.series.length < 2) return;
+
+      chartCtx.strokeStyle = '#0d9488';
+      chartCtx.lineWidth = 2;
+      chartCtx.beginPath();
+      state.series.forEach((pt, idx) => {
+        const x = padL + (idx * plotW) / Math.max(1, state.series.length - 1);
+        const y = padT + plotH - (pt.stock_qty / 25) * plotH;
+        idx === 0 ? chartCtx.moveTo(x, y) : chartCtx.lineTo(x, y);
+      });
+      chartCtx.stroke();
+
+      chartCtx.strokeStyle = '#f59e0b';
+      chartCtx.lineWidth = 1.75;
+      chartCtx.setLineDash([4, 3]);
+      chartCtx.beginPath();
+      state.series.forEach((pt, idx) => {
+        const x = padL + (idx * plotW) / Math.max(1, state.series.length - 1);
+        const y = padT + plotH - (pt.temperature / 50) * plotH;
+        idx === 0 ? chartCtx.moveTo(x, y) : chartCtx.lineTo(x, y);
+      });
+      chartCtx.stroke();
+      chartCtx.setLineDash([]);
+    }
+
+    // =========================================================================
+    // 8. HOẠT HỌA NHÂN VẬT & CANVAS 2D MINI-MART
+    // =========================================================================
+    function spawnActor(type, deltaCount, targetVisualQty, totalPriceText = '') {
+      const id = Date.now() + Math.random();
+      if (type === 'CUSTOMER') {
+        state.actors.push({
+          id, type: 'CUSTOMER', x: 0.08, y: 0.80, facing: 1,
+          phase: 'TO_SHELF', timer: 0, reachArm: 0,
+          deltaCount, targetVisualQty, totalPriceText,
+          carriedBoxes: 0, walkCycle: 0,
+          bubbleText: `Mua ${deltaCount} sp (${totalPriceText})`
+        });
+      } else if (type === 'THIEF') {
+        state.actors.push({
+          id, type: 'THIEF', x: 0.06, y: 0.81, facing: 1,
+          phase: 'RUN_IN', timer: 0, reachArm: 0,
+          deltaCount, targetVisualQty, totalPriceText,
+          carriedBoxes: 0, walkCycle: 0,
+          bubbleText: deltaCount > 0 ? `Giật ${deltaCount} sp!` : 'Tác động kệ!'
+        });
+      } else if (type === 'STAFF') {
+        state.actors.push({
+          id, type: 'STAFF', x: 0.90, y: 0.80, facing: -1,
+          phase: 'FROM_STORAGE', timer: 0, reachArm: 0,
+          deltaCount, targetVisualQty,
+          carriedBoxes: deltaCount, walkCycle: 0,
+          bubbleText: `Châm +${deltaCount} sp`
+        });
+      }
+    }
+
+    function updateActors(dt) {
+      if (state.posFlashTimer > 0) state.posFlashTimer = Math.max(0, state.posFlashTimer - dt);
+      const shelfStopX = 0.43;
+      const cashierX = 0.69;
+
+      for (let i = state.actors.length - 1; i >= 0; i--) {
+        const a = state.actors[i];
+        a.timer += dt;
+
+        if (a.type === 'CUSTOMER') {
+          if (a.phase === 'TO_SHELF') {
+            a.walkCycle += dt * 9; a.x += 0.24 * dt;
+            if (a.x >= shelfStopX) { a.x = shelfStopX; a.phase = 'PICKING'; a.timer = 0; }
+          } else if (a.phase === 'PICKING') {
+            a.reachArm = Math.sin(Math.min(1, a.timer / 0.55) * Math.PI);
+            if (a.timer >= 0.55) {
+              state.visualQty = a.targetVisualQty;
+              a.carriedBoxes = Math.min(3, a.deltaCount);
+              a.phase = 'TO_CASHIER'; a.reachArm = 0;
+            }
+          } else if (a.phase === 'TO_CASHIER') {
+            a.walkCycle += dt * 9; a.x += 0.24 * dt;
+            if (a.x >= cashierX) {
+              a.x = cashierX; a.phase = 'PAYING'; a.timer = 0;
+              a.bubbleText = `Thanh toán ${a.totalPriceText}`;
+              state.posFlashTimer = 0.9;
+              playBeep(880, 0.06, 'sine');
+            }
+          } else if (a.phase === 'PAYING') {
+            if (a.timer >= 0.85) { a.phase = 'EXITING'; a.facing = -1; a.bubbleText = ''; }
+          } else if (a.phase === 'EXITING') {
+            a.walkCycle += dt * 10; a.x -= 0.30 * dt;
+            if (a.x <= 0.06) state.actors.splice(i, 1);
+          }
+        } else if (a.type === 'THIEF') {
+          if (a.phase === 'RUN_IN') {
+            a.walkCycle += dt * 18; a.x += 0.52 * dt;
+            if (a.x >= shelfStopX) { a.x = shelfStopX; a.phase = 'GRAB'; a.timer = 0; }
+          } else if (a.phase === 'GRAB') {
+            a.reachArm = 1;
+            if (a.timer >= 0.28) {
+              state.visualQty = a.targetVisualQty;
+              a.carriedBoxes = Math.min(3, a.deltaCount);
+              a.phase = 'RUN_OUT'; a.facing = -1; a.reachArm = 0;
+            }
+          } else if (a.phase === 'RUN_OUT') {
+            a.walkCycle += dt * 20; a.x -= 0.58 * dt;
+            if (a.x <= 0.04) state.actors.splice(i, 1);
+          }
+        } else if (a.type === 'STAFF') {
+          if (a.phase === 'FROM_STORAGE') {
+            a.walkCycle += dt * 9; a.x -= 0.26 * dt;
+            if (a.x <= 0.52) { a.x = 0.52; a.phase = 'RESTOCKING'; a.timer = 0; }
+          } else if (a.phase === 'RESTOCKING') {
+            a.reachArm = Math.sin(Math.min(1, a.timer / 0.65) * Math.PI);
+            if (a.timer >= 0.65) {
+              state.visualQty = a.targetVisualQty;
+              a.carriedBoxes = 0; a.phase = 'RETURN_STORAGE'; a.facing = 1; a.reachArm = 0;
+              a.bubbleText = 'Hoàn tất bổ sung';
+            }
+          } else if (a.phase === 'RETURN_STORAGE') {
+            a.walkCycle += dt * 9; a.x += 0.28 * dt;
+            if (a.x >= 0.90) state.actors.splice(i, 1);
+          }
+        }
+      }
+
+      if (state.actors.length === 0) state.visualQty = state.stockQty;
+    }
+
+    const canvas = document.getElementById('storeCanvas');
+    const ctx = canvas.getContext('2d');
+    const wrapper = document.getElementById('canvasWrapper');
+
+    function resizeCanvas() {
+      const rect = wrapper.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = rect.width * dpr;
+      canvas.height = rect.height * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    new ResizeObserver(resizeCanvas).observe(wrapper);
+    resizeCanvas();
+
+    function roundRectPath(x, y, w, h, r) {
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.arcTo(x + w, y, x + w, y + h, r);
+      ctx.arcTo(x + w, y + h, x, y + h, r);
+      ctx.arcTo(x, y + h, x, y, r);
+      ctx.arcTo(x, y, x + w, y, r);
+      ctx.closePath();
+    }
+
+    function drawDetailedProduct(x, y, w, h, spec) {
+      ctx.save();
+      ctx.fillStyle = 'rgba(0,0,0,0.22)';
+      ctx.beginPath();
+      ctx.ellipse(x + w / 2, y + h, w * 0.44, 2.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (spec.kind === 'MILK') {
+        ctx.fillStyle = spec.primary;
+        roundRectPath(x, y + h * 0.14, w, h * 0.86, 4); ctx.fill();
+        ctx.fillStyle = spec.secondary;
+        ctx.beginPath();
+        ctx.moveTo(x + 2, y + h * 0.14); ctx.lineTo(x + w * 0.25, y);
+        ctx.lineTo(x + w * 0.75, y); ctx.lineTo(x + w - 2, y + h * 0.14);
+        ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#FFFFFF';
+        roundRectPath(x + 3, y + h * 0.34, w - 6, h * 0.44, 2); ctx.fill();
+      } else if (spec.kind === 'CAN') {
+        ctx.fillStyle = spec.primary;
+        roundRectPath(x + w * 0.08, y + 2, w * 0.84, h - 2, 6); ctx.fill();
+        ctx.fillStyle = '#E2E8F0';
+        ctx.fillRect(x + w * 0.14, y + 1, w * 0.72, 3);
+        ctx.fillRect(x + w * 0.14, y + h - 3, w * 0.72, 2);
+        ctx.fillStyle = 'rgba(255,255,255,0.85)';
+        ctx.fillRect(x + w * 0.08, y + h * 0.38, w * 0.84, h * 0.24);
+      } else if (spec.kind === 'CEREAL') {
+        ctx.fillStyle = spec.primary;
+        roundRectPath(x + 1, y, w - 2, h, 3); ctx.fill();
+        ctx.fillStyle = spec.secondary;
+        ctx.fillRect(x + 1, y, w - 2, h * 0.18);
+        ctx.fillStyle = '#FFFBEB';
+        ctx.beginPath();
+        ctx.arc(x + w / 2, y + h * 0.56, Math.min(w, h) * 0.24, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.fillStyle = spec.primary;
+        roundRectPath(x, y + 2, w, h - 4, 4); ctx.fill();
+        ctx.fillStyle = spec.secondary;
+        ctx.fillRect(x, y + 2, w, 4);
+        ctx.fillRect(x, y + h - 6, w, 4);
+        ctx.fillStyle = '#FFFFFF';
+        roundRectPath(x + 3, y + h * 0.32, w - 6, h * 0.36, 3); ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    function drawActor(a, W, H, floorY) {
+      const px = a.x * W;
+      const py = floorY;
+      const scale = Math.max(0.75, Math.min(1.15, H / 410));
+      const bob = Math.abs(Math.sin(a.walkCycle)) * 3.5 * scale;
+      const legSwing = Math.sin(a.walkCycle) * 7 * scale;
+
+      ctx.save();
+      ctx.translate(px, py);
+
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.14)';
+      ctx.beginPath();
+      ctx.ellipse(0, 2, 16 * scale, 4.5 * scale, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (a.bubbleText) {
+        ctx.font = `600 ${Math.max(10, 11 * scale)}px Inter`;
+        const tw = ctx.measureText(a.bubbleText).width + 16;
+        const bh = 22 * scale;
+        const by = -98 * scale - bob;
+        ctx.fillStyle = a.type === 'THIEF' ? '#E11D48' : (a.type === 'STAFF' ? '#059669' : '#1E293B');
+        roundRectPath(-tw / 2, by, tw, bh, 6);
+        ctx.fill();
+        ctx.fillStyle = '#FFFFFF';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(a.bubbleText, 0, by + bh / 2);
+      }
+
+      ctx.scale(a.facing, 1);
+
+      ctx.strokeStyle = a.type === 'THIEF' ? '#18181B' : '#334155';
+      ctx.lineWidth = 5 * scale;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-4 * scale, -24 * scale - bob);
+      ctx.lineTo((-4 * scale) - legSwing, -2 * scale);
+      ctx.moveTo(4 * scale, -24 * scale - bob);
+      ctx.lineTo((4 * scale) + legSwing, -2 * scale);
+      ctx.stroke();
+
+      ctx.fillStyle = a.type === 'THIEF' ? '#18181B' : (a.type === 'STAFF' ? '#10B981' : '#3B82F6');
+      roundRectPath(-11 * scale, -52 * scale - bob, 22 * scale, 30 * scale, 7 * scale);
+      ctx.fill();
+
+      if (a.type === 'STAFF') {
+        ctx.fillStyle = '#064E3B';
+        ctx.fillRect(-8 * scale, -44 * scale - bob, 16 * scale, 22 * scale);
+      }
+
+      ctx.fillStyle = '#FDBA74';
+      ctx.beginPath();
+      ctx.arc(0, -63 * scale - bob, 10.5 * scale, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (a.type === 'THIEF') {
+        ctx.fillStyle = '#09090B';
+        ctx.beginPath();
+        ctx.arc(-1 * scale, -64 * scale - bob, 11.5 * scale, Math.PI * 0.75, Math.PI * 2.15);
+        ctx.fill();
+        ctx.fillRect(2 * scale, -66 * scale - bob, 8 * scale, 4 * scale);
+      } else if (a.type === 'STAFF') {
+        ctx.fillStyle = '#047857';
+        ctx.beginPath();
+        ctx.arc(0, -66 * scale - bob, 10.5 * scale, Math.PI, 0);
+        ctx.fill();
+        ctx.fillRect(0, -67 * scale - bob, 14 * scale, 3 * scale);
+      } else {
+        ctx.fillStyle = '#1E293B';
+        ctx.beginPath();
+        ctx.arc(-1 * scale, -65 * scale - bob, 10.5 * scale, Math.PI * 0.9, Math.PI * 2.05);
+        ctx.fill();
+      }
+
+      const armReachX = (12 + a.reachArm * 14) * scale;
+      const armReachY = (-42 - a.reachArm * 6) * scale - bob;
+      ctx.strokeStyle = '#FDBA74';
+      ctx.lineWidth = 4.5 * scale;
+      ctx.beginPath();
+      ctx.moveTo(4 * scale, -46 * scale - bob);
+      ctx.lineTo(armReachX, armReachY);
+      ctx.stroke();
+
+      if (a.carriedBoxes > 0) {
+        for (let c = 0; c < a.carriedBoxes; c++) {
+          ctx.fillStyle = c % 2 === 0 ? '#F59E0B' : '#38BDF8';
+          roundRectPath(10 * scale, (-46 - c * 10) * scale - bob, 13 * scale, 9 * scale, 2);
+          ctx.fill();
+          ctx.strokeStyle = '#FFFFFF';
+          ctx.lineWidth = 1;
+          ctx.stroke();
+        }
+      }
+
+      ctx.restore();
+    }
+
+    function renderFrame(now) {
+      const dt = Math.min(0.05, (now - (renderFrame.last || now)) / 1000);
+      renderFrame.last = now;
+      updateActors(dt);
+
+      const rect = wrapper.getBoundingClientRect();
+      const W = rect.width;
+      const H = rect.height;
+      const floorY = H * 0.83;
+
+      ctx.clearRect(0, 0, W, H);
+
+      const wallGrad = ctx.createLinearGradient(0, 0, 0, floorY);
+      wallGrad.addColorStop(0, '#FAF7F2');
+      wallGrad.addColorStop(1, '#EDE5D8');
+      ctx.fillStyle = wallGrad;
+      ctx.fillRect(0, 0, W, floorY);
+
+      ctx.fillStyle = '#92400E';
+      ctx.fillRect(0, floorY - 8, W, 8);
+
+      ctx.fillStyle = '#E7E0D5';
+      ctx.fillRect(0, floorY, W, H - floorY);
+      ctx.strokeStyle = 'rgba(120, 113, 108, 0.16)';
+      ctx.lineWidth = 1;
+      for (let gx = 0; gx <= W; gx += W / 12) {
+        ctx.beginPath();
+        ctx.moveTo(gx, floorY);
+        ctx.lineTo(gx + (gx - W / 2) * 0.25, H);
+        ctx.stroke();
+      }
+      ctx.beginPath();
+      ctx.moveTo(0, floorY + (H - floorY) * 0.45);
+      ctx.lineTo(W, floorY + (H - floorY) * 0.45);
+      ctx.stroke();
+
+      // Cửa kính lối vào
+      const doorW = Math.min(115, W * 0.12);
+      const doorH = H * 0.54;
+      const doorX = W * 0.04;
+      const doorY = floorY - doorH;
+
+      ctx.fillStyle = '#18181B';
+      roundRectPath(doorX + doorW * 0.15, doorY - 24, doorW * 0.7, 18, 5);
+      ctx.fill();
+      ctx.fillStyle = '#F8FAFC';
+      ctx.font = '700 10px Inter';
+      ctx.textAlign = 'center';
+      ctx.fillText('LỐI VÀO', doorX + doorW / 2, doorY - 12);
+
+      ctx.fillStyle = '#E0F2FE';
+      roundRectPath(doorX, doorY, doorW, doorH, 8);
+      ctx.fill();
+      ctx.fillStyle = '#86EFAC';
+      ctx.beginPath();
+      ctx.arc(doorX + doorW * 0.35, doorY + doorH * 0.48, doorW * 0.24, 0, Math.PI * 2);
+      ctx.arc(doorX + doorW * 0.68, doorY + doorH * 0.42, doorW * 0.20, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#27272A';
+      ctx.lineWidth = 3;
+      roundRectPath(doorX, doorY, doorW, doorH, 8);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(doorX + doorW / 2, doorY);
+      ctx.lineTo(doorX + doorW / 2, doorY + doorH);
+      ctx.stroke();
+
+      // Chậu cây
+      const potX = doorX + doorW + 18;
+      ctx.fillStyle = '#D97706';
+      ctx.beginPath();
+      ctx.moveTo(potX - 8, floorY - 16); ctx.lineTo(potX + 8, floorY - 16);
+      ctx.lineTo(potX + 6, floorY); ctx.lineTo(potX - 6, floorY);
+      ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#16A34A';
+      ctx.beginPath();
+      ctx.arc(potX, floorY - 24, 11, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Đèn & Quầy thu ngân
+      const lampX = W * 0.72;
+      ctx.strokeStyle = '#27272A';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(lampX, 0); ctx.lineTo(lampX, H * 0.14);
+      ctx.stroke();
+
+      const lightCone = ctx.createRadialGradient(lampX, H * 0.15, 5, lampX, H * 0.45, W * 0.18);
+      lightCone.addColorStop(0, 'rgba(254, 243, 199, 0.55)');
+      lightCone.addColorStop(1, 'rgba(254, 243, 199, 0)');
+      ctx.fillStyle = lightCone;
+      ctx.beginPath();
+      ctx.moveTo(lampX - 14, H * 0.15); ctx.lineTo(lampX + 14, H * 0.15);
+      ctx.lineTo(lampX + W * 0.16, floorY); ctx.lineTo(lampX - W * 0.16, floorY);
+      ctx.closePath(); ctx.fill();
+
+      ctx.fillStyle = '#18181B';
+      ctx.beginPath();
+      ctx.arc(lampX, H * 0.15, 14, Math.PI, 0);
+      ctx.fill();
+
+      const counterW = Math.min(150, W * 0.16);
+      const counterH = H * 0.21;
+      const counterX = lampX - counterW / 2;
+      const counterY = floorY - counterH;
+
+      const nodY = state.posFlashTimer > 0 ? Math.sin(now * 0.025) * 3 : 0;
+      ctx.fillStyle = '#0284C7';
+      roundRectPath(lampX - 10, counterY - 28, 20, 28, 6);
+      ctx.fill();
+      ctx.fillStyle = '#FDBA74';
+      ctx.beginPath();
+      ctx.arc(lampX, counterY - 37 + nodY, 9, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#1E293B';
+      ctx.beginPath();
+      ctx.arc(lampX, counterY - 39 + nodY, 9, Math.PI, 0);
+      ctx.fill();
+
+      ctx.fillStyle = '#78350F';
+      roundRectPath(counterX, counterY, counterW, counterH, 6);
+      ctx.fill();
+      ctx.fillStyle = '#F8FAFC';
+      roundRectPath(counterX - 4, counterY - 4, counterW + 8, 8, 4);
+      ctx.fill();
+
+      ctx.fillStyle = '#1E293B';
+      roundRectPath(counterX + 14, counterY - 22, 22, 16, 3);
+      ctx.fill();
+      ctx.fillStyle = state.posFlashTimer > 0 ? '#22C55E' : '#38BDF8';
+      ctx.fillRect(counterX + 16, counterY - 20, 18, 11);
+
+      // Cửa kho hàng
+      const storeW = Math.min(115, W * 0.12);
+      const storeH = H * 0.52;
+      const storeX = W * 0.85;
+      const storeY = floorY - storeH;
+
+      ctx.fillStyle = '#D97706';
+      roundRectPath(storeX + storeW * 0.1, storeY - 24, storeW * 0.8, 18, 5);
+      ctx.fill();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = '700 10px Inter';
+      ctx.textAlign = 'center';
+      ctx.fillText('KHO HÀNG', storeX + storeW / 2, storeY - 12);
+
+      ctx.fillStyle = '#44403C';
+      roundRectPath(storeX, storeY, storeW, storeH, 6);
+      ctx.fill();
+      ctx.strokeStyle = '#292524';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(storeX + storeW / 2, storeY);
+      ctx.lineTo(storeX + storeW / 2, storeY + storeH);
+      ctx.stroke();
+      ctx.fillStyle = '#BAE6FD';
+      roundRectPath(storeX + 12, storeY + 22, storeW * 0.26, 36, 4);
+      ctx.fill();
+      roundRectPath(storeX + storeW / 2 + 10, storeY + 22, storeW * 0.26, 36, 4);
+      ctx.fill();
+
+      // Kệ hàng 4 tầng
+      const shelfW = Math.max(230, W * 0.34);
+      const shelfH = H * 0.58;
+      const shelfX = W * 0.44 - shelfW / 2;
+      const shelfY = floorY - shelfH + 4;
+
+      const bannerW = shelfW * 0.92;
+      const bannerX = shelfX + (shelfW - bannerW) / 2;
+      const bannerY = Math.max(12, shelfY - 42);
+      const hasDanger = state.theftAlert || state.envAlert || state.stockQty <= 7 || !state.espOnline;
+      const blinkRed = hasDanger && Math.floor(now / 260) % 2 === 0;
+
+      ctx.fillStyle = blinkRed ? '#BE123C' : '#18181B';
+      roundRectPath(bannerX, bannerY, bannerW, 28, 8);
+      ctx.fill();
+      ctx.strokeStyle = hasDanger ? '#FB7185' : '#34D399';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      let bannerMsg = 'KỆ HÀNG HOẠT ĐỘNG BÌNH THƯỜNG';
+      if (!state.espOnline) bannerMsg = 'MẤT KẾT NỐI ESP32 (OFFLINE)';
+      else if (state.theftAlert) bannerMsg = 'CẢNH BÁO GIẢM ĐỘT NGỘT / TRỘM';
+      else if (state.envAlert) bannerMsg = 'CẢNH BÁO NHIỆT ĐỘ / ĐỘ ẨM CAO';
+      else if (state.stockQty === 0) bannerMsg = 'KỆ ĐÃ HẾT HÀNG (0%)';
+      else if (state.stockQty <= 3) bannerMsg = 'SẮP HẾT HÀNG (≤ 15%)';
+      else if (state.stockQty <= 7) bannerMsg = 'MỨC LƯU Ý TỒN KHO (≤ 30%)';
+
+      ctx.fillStyle = hasDanger ? '#FFFFFF' : '#34D399';
+      ctx.font = `700 ${Math.max(10, W * 0.0105)}px Inter`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(bannerMsg, bannerX + bannerW / 2, bannerY + 14);
+      ctx.textBaseline = 'alphabetic';
+
+      ctx.fillStyle = '#27272A';
+      roundRectPath(shelfX, shelfY, shelfW, shelfH, 10);
+      ctx.fill();
+
+      ctx.fillStyle = state.ledOn ? (blinkRed ? '#F43F5E' : '#F59E0B') : '#10B981';
+      roundRectPath(shelfX + 12, shelfY + 8, shelfW - 24, 6, 3);
+      ctx.fill();
+
+      const innerTop = shelfY + 22;
+      const innerBottom = shelfY + shelfH - 32;
+      const tierHeight = (innerBottom - innerTop) / 4;
+      let tierStartIdx = 0;
+
+      for (let t = 0; t < 4; t++) {
+        const yBottom = innerTop + (t + 1) * tierHeight;
+        const tierSpec = TIER_PRODUCTS[t];
+        const tierEndIdx = tierStartIdx + tierSpec.count;
+        const remainingInTier = Math.max(0, Math.min(state.visualQty, tierEndIdx) - tierStartIdx);
+
+        const ledGlow = ctx.createLinearGradient(0, yBottom - tierHeight, 0, yBottom - 8);
+        ledGlow.addColorStop(0, 'rgba(254, 243, 199, 0.16)');
+        ledGlow.addColorStop(1, 'rgba(254, 243, 199, 0)');
+        ctx.fillStyle = ledGlow;
+        ctx.fillRect(shelfX + 8, yBottom - tierHeight + 2, shelfW - 16, tierHeight - 10);
+
+        const barY = yBottom - 8;
+        ctx.fillStyle = '#71717A';
+        ctx.fillRect(shelfX + 7, barY, shelfW - 14, 8);
+        ctx.fillStyle = 'rgba(255,255,255,0.25)';
+        ctx.fillRect(shelfX + 7, barY, shelfW - 14, 1);
+
+        const itemH = (tierHeight - 8) * 0.78;
+        const itemW = itemH * 0.88;
+        const ix = shelfX + 18;
+        const iy = barY - itemH;
+
+        if (remainingInTier > 0) {
+          drawDetailedProduct(ix, iy, itemW, itemH, tierSpec);
+        } else {
+          ctx.save();
+          ctx.strokeStyle = 'rgba(255,255,255,0.25)';
+          ctx.setLineDash([3, 3]);
+          roundRectPath(ix, iy, itemW, itemH, 4);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        const infoX = ix + itemW + 12;
+        const infoW = (shelfX + shelfW - 14) - infoX;
+        const infoH = itemH * 0.94;
+        const infoY = barY - infoH - 2;
+
+        ctx.fillStyle = 'rgba(24, 24, 27, 0.9)';
+        roundRectPath(infoX, infoY, infoW, infoH, 5);
+        ctx.fill();
+        ctx.strokeStyle = remainingInTier > 0 ? tierSpec.primary : '#52525B';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        ctx.fillStyle = remainingInTier > 0 ? '#F8FAFC' : '#94A3B8';
+        ctx.font = `600 ${Math.max(9, W * 0.0095)}px Inter`;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(tierSpec.name, infoX + 8, infoY + infoH * 0.34);
+
+        ctx.fillStyle = remainingInTier > 0 ? '#FBBF24' : '#64748B';
+        ctx.font = `700 ${Math.max(10, W * 0.0108)}px JetBrains Mono`;
+        ctx.fillText(tierSpec.priceText, infoX + 8, infoY + infoH * 0.72);
+
+        ctx.fillStyle = remainingInTier > 0 ? '#A1A1AA' : '#EF4444';
+        ctx.font = `600 ${Math.max(8, W * 0.008)}px JetBrains Mono`;
+        ctx.textAlign = 'right';
+        ctx.fillText(remainingInTier > 0 ? `SL: ${remainingInTier}` : 'Hết', infoX + infoW - 7, infoY + infoH * 0.72);
+        ctx.textBaseline = 'alphabetic';
+
+        tierStartIdx = tierEndIdx;
+      }
+
+      const lcdW = shelfW * 0.64;
+      const lcdX = shelfX + (shelfW - lcdW) / 2;
+      const lcdY = shelfY + shelfH - 25;
+      ctx.fillStyle = '#09090B';
+      roundRectPath(lcdX, lcdY, lcdW, 18, 5);
+      ctx.fill();
+      ctx.fillStyle = '#38BDF8';
+      ctx.font = '600 10px JetBrains Mono';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`${state.weightKg.toFixed(2)} kg · ${state.visualQty} sp`, lcdX + lcdW / 2, lcdY + 9);
+      ctx.textBaseline = 'alphabetic';
+
+      for (const actor of state.actors) drawActor(actor, W, H, floorY);
+      requestAnimationFrame(renderFrame);
+    }
+
+    // Khởi chạy và tự động kết nối MQTT Live
+    updateDashboardUI();
+    resizeChart();
+    setInterval(sampleSeriesTick, 1000);
+    addLog('Khởi chạy Smart Shelf Simulation 2 chiều.', 'SYSTEM');
+    toggleMqttBridge();
+    requestAnimationFrame(renderFrame);
+  </script>
+</body>
+</html>

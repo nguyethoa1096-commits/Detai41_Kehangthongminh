@@ -1,0 +1,32 @@
+[
+  {
+    "case_id": "TC01_NORMAL",
+    "description": "Trạng thái tồn kho bình thường (> 7 sp)",
+    "topic": "smart-shelf/telemetry",
+    "payload": { "device_id": "ESP32_SHELF_01", "packet_id": 1, "temperature": 24, "humidity": 40, "weight_kg": 2.6, "stock_qty": 13, "is_alert": false, "theft_alert": false, "intr_reason": 0, "isr_latency_us": 0 }
+  },
+  {
+    "case_id": "TC02_LOW_STOCK",
+    "description": "Cảnh báo sắp hết hàng (1 - 7 sp, sáng LED, không còi)",
+    "topic": "smart-shelf/telemetry",
+    "payload": { "device_id": "ESP32_SHELF_01", "packet_id": 2, "temperature": 24, "humidity": 40, "weight_kg": 0.6, "stock_qty": 3, "is_alert": true, "theft_alert": false, "intr_reason": 0, "isr_latency_us": 0 }
+  },
+  {
+    "case_id": "TC03_OUT_OF_STOCK",
+    "description": "Cảnh báo hết hàng (0 sp, sáng LED + kêu Buzzer)",
+    "topic": "smart-shelf/telemetry",
+    "payload": { "device_id": "ESP32_SHELF_01", "packet_id": 3, "temperature": 24, "humidity": 40, "weight_kg": 0, "stock_qty": 0, "is_alert": true, "theft_alert": false, "intr_reason": 0, "isr_latency_us": 0 }
+  },
+  {
+    "case_id": "TC04_THEFT_GPIO_ISR",
+    "description": "Ngắt ngoài GPIO 19 chống trộm (phản ứng < 1ms)",
+    "topic": "smart-shelf/telemetry",
+    "payload": { "device_id": "ESP32_SHELF_01", "packet_id": 4, "temperature": 24, "humidity": 40, "weight_kg": 2.6, "stock_qty": 13, "is_alert": true, "theft_alert": true, "intr_reason": 1, "isr_latency_us": 15 }
+  },
+  {
+    "case_id": "TC05_SUDDEN_DROP_TIMER_ISR",
+    "description": "Ngắt Timer 4kHz phát hiện giảm đột ngột > 400g",
+    "topic": "smart-shelf/telemetry",
+    "payload": { "device_id": "ESP32_SHELF_01", "packet_id": 5, "temperature": 24, "humidity": 40, "weight_kg": 1.0, "stock_qty": 5, "is_alert": true, "theft_alert": true, "intr_reason": 2, "isr_latency_us": 12 }
+  }
+]
