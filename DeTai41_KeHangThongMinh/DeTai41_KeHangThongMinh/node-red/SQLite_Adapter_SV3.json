@@ -1,0 +1,51 @@
+[
+  {
+    "id": "sv3_db_tab",
+    "type": "tab",
+    "label": "SV3 | ADAPTER SQLITE — tùy chọn",
+    "disabled": false,
+    "info": "Sửa database.json theo DB thật; nối2link với main flow. Node tùy chỉnh trong thư mục nodes/."
+  },
+  {
+    "id": "sv3_db_in",
+    "type": "link in",
+    "z": "sv3_db_tab",
+    "name": "Nhận yêu cầu từ sv3_final_history_request",
+    "links": [],
+    "x": 120,
+    "y": 100,
+    "wires": [
+      [
+        "sv3_db_reader"
+      ]
+    ]
+  },
+  {
+    "id": "sv3_db_reader",
+    "type": "sv3-sqlite-reader",
+    "z": "sv3_db_tab",
+    "name": "Đọc Sensor_Data / Alert_Logs (read-only)",
+    "mapping": "database.json",
+    "x": 430,
+    "y": 100,
+    "wires": [
+      [
+        "sv3_db_out"
+      ],
+      [
+        "sv3_db_out"
+      ]
+    ]
+  },
+  {
+    "id": "sv3_db_out",
+    "type": "link out",
+    "z": "sv3_db_tab",
+    "name": "Trả response/error đến sv3_final_history_response",
+    "mode": "link",
+    "links": [],
+    "x": 790,
+    "y": 100,
+    "wires": []
+  }
+]

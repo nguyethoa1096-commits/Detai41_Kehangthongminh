@@ -1,0 +1,19 @@
+{
+  "device_id": "ESP32_SHELF_01",
+  "broker": "broker.hivemq.com",
+  "port": "1883",
+  "base_topic": "smart-shelf",
+  "capacity_qty": 25,
+  "capacity_weight_kg": 5.0,
+  "weight_per_item_kg": 0.2,
+  "low_percent": 15,
+  "warning_percent": 30,
+  "recovery_percent": 20,
+  "stale_ms": 15000,
+  "watchdog_ms": 30000,
+  "enabled_commands": ["OFF_BUZZER", "ON_BUZZER", "RESET_ALERT", "ON_LED", "OFF_LED", "SET_AUTO", "SET_MANUAL"],
+  "command_timeout_ms": 8000,
+  "command_format": "string",
+  "max_samples": 10000,
+  "max_events": 2000
+}

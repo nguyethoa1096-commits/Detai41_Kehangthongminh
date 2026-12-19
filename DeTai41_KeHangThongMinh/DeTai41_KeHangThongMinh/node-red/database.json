@@ -1,0 +1,15 @@
+{
+  "path": "C:/Users/lapchinh/Downloads/DeTai41_KeHangThongMinh/DeTai41_KeHangThongMinh/DeTai41_KeHangThongMinh/smart_shelf.db",
+  "timestamp_scale": 1,
+  "sensors": {
+    "table": "Sensor_Data",
+    "columns": {
+      "timestamp": "timestamp_ms", "device_id": "device_id", "weight_kg": "weight_kg", "stock_qty": "stock_qty",
+      "temperature": "temperature", "humidity": "humidity", "capacity_weight_kg": "capacity_weight_kg"
+    }
+  },
+  "alerts": {
+    "table": "Alert_Logs",
+    "columns": {"timestamp": "timestamp_ms", "device_id": "device_id", "kind": "kind", "detail": "detail"}
+  }
+}

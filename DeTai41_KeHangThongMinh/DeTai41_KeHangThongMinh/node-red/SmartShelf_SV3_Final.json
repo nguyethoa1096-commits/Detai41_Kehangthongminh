@@ -1,0 +1,514 @@
+[
+  {
+    "id": "sv3_final_tab",
+    "type": "tab",
+    "label": "SV3 | KỆ HÀNG — APPLICATION",
+    "disabled": false,
+    "info": "Đề tài 41 / Nhóm 18. capacity_qty chưa biết: không tự tính %. Xem HUONG_DAN.txt và GIAO_THUC_SV1_SV2.txt."
+  },
+  {
+    "id": "sv3_final_ui",
+    "type": "ui_tab",
+    "name": "SV3 • Kệ hàng thông minh",
+    "icon": "dashboard",
+    "order": 2,
+    "disabled": false,
+    "hidden": false
+  },
+  {
+    "id": "sv3_final_group",
+    "type": "ui_group",
+    "name": "Giám sát tồn kho",
+    "tab": "sv3_final_ui",
+    "order": 1,
+    "disp": false,
+    "width": "24",
+    "collapse": false,
+    "className": "sv3-final-group"
+  },
+  {
+    "id": "sv3_final_broker",
+    "type": "mqtt-broker",
+    "name": "SV3 — broker.hivemq.com",
+    "broker": "broker.hivemq.com",
+    "port": "1883",
+    "clientid": "",
+    "autoConnect": true,
+    "usetls": false,
+    "protocolVersion": "4",
+    "keepalive": "30",
+    "cleansession": true,
+    "autoUnsubscribe": true
+  },
+  {
+    "id": "sv3_final_telemetry",
+    "type": "mqtt in",
+    "z": "sv3_final_tab",
+    "name": "ESP32 telemetry",
+    "topic": "smart-shelf/telemetry",
+    "qos": "1",
+    "datatype": "auto",
+    "broker": "sv3_final_broker",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "x": 170,
+    "y": 100,
+    "wires": [
+      [
+        "sv3_final_engine"
+      ]
+    ]
+  },
+  {
+    "id": "sv3_final_ack",
+    "type": "mqtt in",
+    "z": "sv3_final_tab",
+    "name": "ACK thực thi",
+    "topic": "smart-shelf/ack",
+    "qos": "1",
+    "datatype": "auto",
+    "broker": "sv3_final_broker",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "x": 170,
+    "y": 150,
+    "wires": [
+      [
+        "sv3_final_engine"
+      ]
+    ]
+  },
+  {
+    "id": "sv3_final_lwt",
+    "type": "mqtt in",
+    "z": "sv3_final_tab",
+    "name": "LWT / trạng thái thiết bị từ SV2",
+    "topic": "smart-shelf/status",
+    "qos": "1",
+    "datatype": "auto",
+    "broker": "sv3_final_broker",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "x": 210,
+    "y": 510,
+    "wires": [
+      [
+        "sv3_final_engine"
+      ]
+    ]
+  },
+  {
+    "id": "sv3_final_remote_events",
+    "type": "mqtt in",
+    "z": "sv3_final_tab",
+    "name": "Sự kiện Telegram / Anomaly từ SV2",
+    "topic": "smart-shelf/events",
+    "qos": "1",
+    "datatype": "auto",
+    "broker": "sv3_final_broker",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "x": 210,
+    "y": 560,
+    "wires": [
+      [
+        "sv3_final_engine"
+      ]
+    ]
+  },
+  {
+    "id": "sv3_final_event_link",
+    "type": "link in",
+    "z": "sv3_final_tab",
+    "name": "SV2 → sự kiện realtime: sv3/events",
+    "links": [],
+    "x": 175,
+    "y": 610,
+    "wires": [
+      [
+        "sv3_final_engine"
+      ]
+    ]
+  },
+  {
+    "id": "sv3_final_status",
+    "type": "status",
+    "z": "sv3_final_tab",
+    "name": "Kết nối broker ≠ thiết bị online",
+    "scope": [
+      "sv3_final_telemetry"
+    ],
+    "x": 210,
+    "y": 200,
+    "wires": [
+      [
+        "sv3_final_status_map"
+      ]
+    ]
+  },
+  {
+    "id": "sv3_final_status_map",
+    "type": "change",
+    "z": "sv3_final_tab",
+    "name": "mqtt/status",
+    "rules": [
+      {
+        "t": "set",
+        "p": "topic",
+        "pt": "msg",
+        "to": "mqtt/status",
+        "tot": "str"
+      }
+    ],
+    "x": 480,
+    "y": 200,
+    "wires": [
+      [
+        "sv3_final_engine"
+      ]
+    ]
+  },
+  {
+    "id": "sv3_final_tick",
+    "type": "inject",
+    "z": "sv3_final_tab",
+    "name": "Watchdog 2 giây + khởi tạo",
+    "props": [
+      {
+        "p": "topic",
+        "vt": "str"
+      },
+      {
+        "p": "payload"
+      }
+    ],
+    "topic": "tick",
+    "payload": "",
+    "payloadType": "str",
+    "repeat": "2",
+    "crontab": "",
+    "once": true,
+    "onceDelay": "0.5",
+    "x": 190,
+    "y": 260,
+    "wires": [
+      [
+        "sv3_final_engine"
+      ]
+    ]
+  },
+  {
+    "id": "sv3_final_engine",
+    "type": "function",
+    "z": "sv3_final_tab",
+    "name": "SV3: kiểm tra → model → audit / command",
+    "func": "/* Shared pure application logic. Used by Node-RED and node:test, no network calls. */\n'use strict';\nfunction shelfEngine(state, msg, config, now) {\n    const C = config;\n    now = now === undefined ? Date.now() : now;\n    const fresh = () => ({latest:null, history:[], events:[], low:false, seen:[], pending:null,\n        capacity:C.capacity_qty, capacityWeight:C.capacity_weight_kg||null, availability:'unknown', anomaly:false,\n        mqtt:'unknown', rejected:0, historySource:'session', lastSeen:null});\n    state = state || {live:fresh(), demo:fresh(), mode:'live', seq:0};\n    const viewedMode = state.mode;\n    let commands = [], logs = [], queries = [], notices = [];\n    let s = state[state.mode];\n    const finite = x => typeof x === 'number' && Number.isFinite(x);\n    const qtyOk = x => Number.isInteger(x) && x >= 0 && x <= 100000;\n    function event(kind, detail, timestamp=now) {\n        const e = {timestamp, mode:s===state.live?'live':'demo', device_id:C.device_id, kind, detail:String(detail)};\n        s.events.push(e);\n        s.events = s.events.slice(-C.max_events);\n        logs.push({type:'event', ...e});\n    }\n    function reject(detail) { s.rejected++; notices.push(detail); event('REJECTED', detail); }\n    function decode(raw) {\n        if (typeof raw === 'string') return JSON.parse(raw);\n        if (typeof Buffer !== 'undefined' && Buffer.isBuffer(raw)) return JSON.parse(raw.toString());\n        return raw;\n    }\n    function normalize(d, timestamp, historical) {\n        if (!d || d.device_id !== C.device_id || !finite(d.weight_kg) || d.weight_kg < 0 ||\n            !qtyOk(d.stock_qty) || !finite(timestamp) || timestamp > now + 60000) return null;\n        const cap = qtyOk(d.capacity_qty) && d.capacity_qty > 0 ? d.capacity_qty : s.capacity;\n        const capWeight=finite(d.capacity_weight_kg) && d.capacity_weight_kg>0?d.capacity_weight_kg:\n            qtyOk(d.capacity_qty) && d.capacity_qty>0?d.capacity_qty*C.weight_per_item_kg:\n            s.capacityWeight || (cap?cap*C.weight_per_item_kg:null);\n        const inferred = Math.round(d.weight_kg / C.weight_per_item_kg);\n        const valid = d.sensor_ok !== false && inferred === d.stock_qty;\n        return {timestamp, received_at:now, device_id:d.device_id, weight_kg:d.weight_kg,\n            stock_qty:d.stock_qty, capacity_qty:cap || (capWeight?Math.round(capWeight/C.weight_per_item_kg):null),\n            capacity_weight_kg:capWeight, stock_percent:capWeight?Math.round(d.weight_kg/capWeight*100000000)/1000000:null,\n            temperature:finite(d.temperature)?d.temperature:null,\n            humidity:finite(d.humidity) && d.humidity>=0 && d.humidity<=100?d.humidity:null,\n            sensor_ok:valid, issue:d.sensor_ok===false?'Cảm biến cân báo lỗi':\n                inferred!==d.stock_qty?'Số lượng không khớp khối lượng/đơn vị đã cấu hình':'',\n            led_state:asBool(d.led_state ?? d.led_status),\n            buzzer_state:asBool(d.buzzer_state ?? d.buzzer_status),\n            control_mode:['AUTO','MANUAL'].includes(d.control_mode)?d.control_mode:null,\n            uptime_s:finite(d.uptime_s ?? d.uptime)?(d.uptime_s ?? d.uptime):null,\n            rssi:finite(d.rssi ?? d.RSSI)?(d.rssi ?? d.RSSI):null,\n            packet_id:d.packet_id, boot_id:d.boot_id, historical:!!historical};\n    }\n    function asBool(v){return v===true||v===1?true:v===false||v===0?false:null;}\n    try {\n        if (msg.topic === 'ui/mode') {\n            if (!['live','demo'].includes(msg.payload)) throw Error('Chế độ không hợp lệ');\n            state.mode = msg.payload; s = state[state.mode];\n            event('MODE', state.mode==='demo'?'Chế độ thử; không phát lệnh MQTT':'Chế độ trực tiếp');\n        } else if (msg.topic === 'ui/capacity') {\n            const cap = Number(msg.payload);\n            if (!qtyOk(cap) || cap < 1) throw Error('Sức chứa phải là số nguyên từ 1 đến 100000');\n            s.capacity = cap;\n            s.capacityWeight=cap*C.weight_per_item_kg;\n            if (s.latest) s.latest.stock_percent = s.latest.weight_kg/s.capacityWeight*100;\n            if (s.latest) s.latest.capacity_qty = cap;\n            if (s.latest) s.latest.capacity_weight_kg=s.capacityWeight;\n            event('CAPACITY', 'Sức chứa tham chiếu '+cap+' sản phẩm; áp dụng rule từ mẫu mới tiếp theo');\n        } else if(msg.topic==='ui/capacity-weight'){\n            const weight=Number(msg.payload);\n            if(!finite(weight)||weight<=0||weight>100000)throw Error('Sức chứa kg phải lớn hơn0');\n            s.capacityWeight=weight;s.capacity=Math.round(weight/C.weight_per_item_kg);\n            if(s.latest){s.latest.capacity_weight_kg=weight;s.latest.capacity_qty=s.capacity;s.latest.stock_percent=s.latest.weight_kg/weight*100;}\n            event('CAPACITY','Sức chứa tham chiếu '+weight+'kg; % tính theo khối lượng');\n        } else if (msg.topic === 'mqtt/status') {\n            const text = String(msg.status?.text || msg.payload || '').toLowerCase();\n            state.live.mqtt = /disconnected|not connected|lost|error|closed/.test(text)?'off':/connected/.test(text)?'on':'unknown';\n        } else if (msg.topic === 'ui/history/session') {\n            s.historySource='session';s.query=null;\n        } else if (msg.topic === 'ui/history') {\n            if (state.mode !== 'live') throw Error('Chỉ truy vấn database ở chế độ trực tiếp');\n            const from = Number(msg.payload?.from), to = Number(msg.payload?.to);\n            if (!finite(from) || !finite(to) || from>to) throw Error('Khoảng thời gian không hợp lệ');\n            const request_id = 'history-'+now+'-'+(++state.seq);\n            s.query = {request_id, from, to, sent_at:now};\n            queries.push({topic:'sv3/history/request', payload:{request_id, device_id:C.device_id, from, to,\n                limit:C.max_samples}});\n            event('HISTORY_REQUEST','Đã yêu cầu SV2; chưa xác nhận có dữ liệu database');\n        } else if(msg.topic===C.base_topic+'/status' || msg.topic===C.base_topic+'/events' || msg.topic==='sv3/events'){\n            let d;try{d=decode(msg.payload);}catch{d=String(msg.payload);}s=state.live;\n            const kind=typeof d==='string'?d.toUpperCase():String(d?.kind||d?.event||d?.status||'').toUpperCase();\n            if(d?.device_id && d.device_id!==C.device_id)throw Error('Sự kiện sai thiết bị');\n            if(d?.timestamp!==undefined && (!finite(d.timestamp)||d.timestamp<0||d.timestamp>now+60000))throw Error('Timestamp sự kiện không hợp lệ');\n            if(['OFFLINE','SYSTEM_OFFLINE'].includes(kind))s.availability='off';\n            if(['ONLINE','SYSTEM_ONLINE'].includes(kind))s.availability='on';\n            if(['ANOMALY','THEFT','WEIGHT_DROP'].includes(kind))s.anomaly=true;\n            if(kind==='ANOMALY_CLEARED')s.anomaly=false;\n            if(!kind || kind.length>80)throw Error('Sự kiện thiếu loại hợp lệ');\n            if(msg.retain!==true)event(kind,(d?.detail||kind)+(d?.actor?' / '+d.actor:'')+(d?.source?' / '+d.source:''),d?.timestamp??now);\n            s=state[state.mode];\n        } else if(msg.topic==='sv3/history/error'){\n            const d=decode(msg.payload);s=state.live;\n            if(!s.query || d?.request_id!==s.query.request_id)throw Error('Lỗi database không khớp yêu cầu');\n            s.query=null;event('HISTORY_ERROR',d.error||'Không đọc được database');notices.push(d.error||'Không đọc được database');s=state[state.mode];\n        } else if (msg.topic === 'sv3/history/response') {\n            const d = decode(msg.payload);\n            s = state.live;\n            if (!d || !s.query || d.request_id !== s.query.request_id) throw Error('Phản hồi database không khớp request_id');\n            if (!Array.isArray(d.samples) || !Array.isArray(d.events) || d.samples.length>C.max_samples || d.events.length>C.max_events)\n                throw Error('Database phải trả samples/events trong giới hạn quy định');\n            const rows = d.samples.map(r => normalize(r, r.timestamp, true));\n            if (rows.some(r=>!r || r.timestamp<s.query.from || r.timestamp>s.query.to))\n                throw Error('Database có mẫu không hợp lệ/ngoài khoảng truy vấn');\n            const events = d.events.map(e=>({timestamp:e.timestamp,device_id:C.device_id,mode:'live',kind:String(e.kind),detail:String(e.detail)}));\n            if (events.some(e=>!finite(e.timestamp)||e.timestamp<s.query.from||e.timestamp>s.query.to))\n                throw Error('Database có sự kiện ngoài khoảng truy vấn');\n            s.dbHistory = rows.sort((a,b)=>a.timestamp-b.timestamp);\n            s.dbEvents = events.sort((a,b)=>a.timestamp-b.timestamp);\n            s.historySource = 'database'; s.query = null;\n            if(d.truncated)notices.push('Database vượt giới hạn; chọn khoảng ngắn hơn để xem/xuất đủ dữ liệu');\n            // Never replace live/latest from historical database data.\n            notices.push('Đã nhận lịch sử database; trạng thái trực tiếp được giữ nguyên');\n            s = state[state.mode];\n        } else if (msg.topic === 'ui/command') {\n            const action = String(msg.payload);\n            if (!(C.enabled_commands||['OFF_BUZZER','ON_BUZZER','RESET_ALERT']).includes(action)) throw Error('Lệnh không được hỗ trợ');\n            if (!s.latest || !s.latest.sensor_ok || now-s.lastSeen>C.stale_ms) throw Error('Thiết bị chưa có dữ liệu hợp lệ hoặc đã quá hạn');\n            if (s.pending?.status==='pending') throw Error('Đang chờ kết quả lệnh trước');\n            const id = 'sv3-'+now+'-'+(++state.seq);\n            s.pending = {command_id:id, action, sent_at:now, status:'pending'};\n            event('COMMAND_SENT', action+' / '+id);\n            if (state.mode==='demo') {\n                s.pending.status = 'demo';\n                event('COMMAND_DEMO', 'Chỉ thử giao diện; không tác động ESP32');\n            } else commands.push({topic:C.base_topic+'/command', payload:C.command_format==='json'?\n                JSON.stringify({device_id:C.device_id,command_id:id,command:action}):action, qos:'1', retain:false});\n        } else if (msg.topic === C.base_topic+'/ack') {\n            const d = decode(msg.payload); s = state.live;\n            if (!d || d.device_id!==C.device_id || !s.pending || s.pending.status!=='pending' || d.command_id!==s.pending.command_id)\n                throw Error('ACK không khớp thiết bị/lệnh đang chờ');\n            if (!['applied','rejected'].includes(d.status)) throw Error('ACK phải là applied hoặc rejected');\n            s.pending.status = d.status;\n            event('COMMAND_ACK',s.pending.action+': '+d.status);\n            s = state[state.mode];\n        } else if (msg.topic === C.base_topic+'/telemetry' || msg.topic === 'demo/telemetry') {\n            const isDemo = msg.topic==='demo/telemetry';\n            // Incoming live packets still update live state while viewing demo.\n            const viewed = state.mode;\n            state.mode = isDemo?'demo':'live'; s = state[state.mode];\n            const d = decode(msg.payload);\n            const historical = d?.synced===true;\n            if (historical && !finite(d.measured_at_ms)) throw Error('Gói sync thiếu measured_at_ms (epoch milliseconds)');\n            const ts = historical?d.measured_at_ms:now;\n            const row = normalize(d, ts, historical);\n            if (!row) throw Error('Telemetry sai thiết bị, khối lượng, số lượng hoặc thời gian');\n            if (Number.isInteger(d.packet_id) && d.packet_id>=0 && typeof d.boot_id==='string') {\n                const key = d.boot_id+':'+d.packet_id;\n                if (s.seen.includes(key)) {state.mode=viewed; s=state[viewed]; return finish();}\n                s.seen.push(key); s.seen=s.seen.slice(-C.max_samples);\n            }\n            s.history.push(row); s.history.sort((a,b)=>a.timestamp-b.timestamp); s.history=s.history.slice(-C.max_samples);\n            logs.push({type:'sample',mode:state.mode,...row});\n            if (!historical) {\n                const prev = s.latest;\n                s.latest = row; s.lastSeen = now;s.availability='on';\n                if(d.anomaly===true || d.is_anomaly===true){if(!s.anomaly)event('ANOMALY','Thiết bị báo giảm khối lượng bất thường');s.anomaly=true;}\n                if(d.anomaly===false || d.is_anomaly===false){if(s.anomaly)event('ANOMALY_CLEARED','Thiết bị xác nhận hết bất thường');s.anomaly=false;}\n                if (!row.sensor_ok) {if (prev?.sensor_ok!==false) event('SENSOR_FAULT',row.issue);}\n                else {\n                    if (prev?.sensor_ok===false) event('SENSOR_RECOVERED','Cảm biến cân đã có dữ liệu hợp lệ');\n                    const wasLow = s.low;\n                    if(row.stock_percent!==null){\n                        if (row.stock_percent<C.low_percent) s.low=true;\n                        else if (row.stock_percent>=C.recovery_percent) s.low=false;\n                    }\n                    if (!prev || wasLow!==s.low || (prev.stock_qty===0)!==(row.stock_qty===0)) {\n                        if (row.stock_qty===0) event('EMPTY','Kệ hết hàng — 0%');\n                        else if (s.low) event('LOW','Tồn '+row.stock_percent.toFixed(1)+'% (<15% hoặc đang giữ cảnh báo)');\n                        else if (wasLow) event('RECOVERED','Đã bổ sung hàng: '+row.stock_percent.toFixed(1)+'%');\n                    }\n                }\n                if (s.pending?.status==='pending' && now>s.pending.sent_at &&\n                    ((s.pending.action==='OFF_BUZZER' && row.buzzer_state===false) ||\n                    (s.pending.action==='ON_BUZZER' && row.buzzer_state===true) ||\n                    (s.pending.action==='ON_LED' && row.led_state===true) ||\n                    (s.pending.action==='OFF_LED' && row.led_state===false) ||\n                    (s.pending.action==='SET_AUTO' && row.control_mode==='AUTO') ||\n                    (s.pending.action==='SET_MANUAL' && row.control_mode==='MANUAL'))) {\n                    s.pending.status='observed';\n                    event('COMMAND_OBSERVED','Telemetry sau gửi lệnh cho thấy trạng thái phù hợp; không phải ACK có mã');\n                }\n            }\n            state.mode=viewed; s=state[viewed];\n        }\n    } catch (err) {\n        reject(err.message);\n        // Restore viewed mode when parsing failed during an incoming telemetry packet.\n        state.mode=viewedMode; s=state[state.mode];\n    }\n    return finish();\n\n    function finish() {\n        s=state[state.mode];\n        for (const mode of ['live','demo']) {\n            const part=state[mode];\n            function record(kind,detail) {\n                const e={timestamp:now,mode,device_id:C.device_id,kind,detail};\n                part.events.push(e); part.events=part.events.slice(-C.max_events); logs.push({type:'event',...e});\n            }\n            if (part.pending?.status==='pending' && now-part.pending.sent_at>C.command_timeout_ms) {\n                part.pending.status='timeout';record('COMMAND_TIMEOUT',part.pending.action+' — chưa xác nhận thực thi');\n            }\n            if (part.latest) {\n                const isStale=now-part.lastSeen>C.stale_ms;\n                if (isStale && part.wasStale!==true) record('OFFLINE','Telemetry quá hạn cập nhật');\n                if (!isStale && part.wasStale===true) record('ONLINE','Đã nhận lại dữ liệu trực tiếp');\n                part.wasStale=isStale;\n                if(now-part.lastSeen>(C.watchdog_ms||30000) && !part.watchdogOffline){record('SYSTEM_OFFLINE','Watchdog không có telemetry quá30giây');part.watchdogOffline=true;}\n                if(!isStale)part.watchdogOffline=false;\n            }\n            if (part.query && now-part.query.sent_at>10000) {part.query=null; notices.push('Database chưa phản hồi trong 10 giây');}\n        }\n        const d=s.latest;\n        const stale=!!d && (now-s.lastSeen>C.stale_ms || s.availability==='off');\n        const status=!d?'waiting':stale?'offline':!d.sensor_ok?'fault':s.anomaly?'anomaly':d.stock_qty===0?'empty':\n            d.stock_percent===null?'unconfigured':s.low?'low':d.stock_percent<(C.warning_percent||30)?'warning':'normal';\n        const mergedEvents=s.historySource==='database'?[...(s.dbEvents||[]),...s.events]:s.events;\n        const eventKeys=new Set();\n        const visibleEvents=mergedEvents.filter(e=>{const key=e.timestamp+'|'+e.kind+'|'+e.detail;if(eventKeys.has(key))return false;eventKeys.add(key);return true;}).sort((a,b)=>a.timestamp-b.timestamp).slice(-C.max_events);\n        return {state, commands, logs, queries, model:{mode:state.mode, mqtt:state.live.mqtt, latest:d,\n            age_s:d?Math.floor((now-s.lastSeen)/1000):null, stale, status, low:s.low, capacity:s.capacity,\n            capacity_weight_kg:s.capacityWeight, anomaly:s.anomaly, availability:s.availability,\n            network_state:s.availability==='off' || (!!d && now-s.lastSeen>(C.watchdog_ms||30000))?'OFFLINE':\n                !d?'UNKNOWN':stale?'STALE':'ONLINE',\n            command:s.pending, rejected:s.rejected, notices,\n            history:s.historySource==='database'?(s.dbHistory||[]):s.history,\n            events:visibleEvents,\n            historySource:s.historySource, query:s.query||null, limits:{samples:C.max_samples,events:C.max_events},\n            canCommand:!!d && !stale && d.sensor_ok && s.pending?.status!=='pending'}};\n    }\n}\n\n\nconst result=shelfEngine(flow.get(\"sv3Final\"),msg,{\"device_id\":\"ESP32_SHELF_01\",\"broker\":\"broker.hivemq.com\",\"port\":\"1883\",\"base_topic\":\"smart-shelf\",\"capacity_qty\":25,\"capacity_weight_kg\":5,\"weight_per_item_kg\":0.2,\"low_percent\":15,\"warning_percent\":30,\"recovery_percent\":20,\"stale_ms\":15000,\"watchdog_ms\":30000,\"enabled_commands\":[\"OFF_BUZZER\",\"ON_BUZZER\",\"RESET_ALERT\",\"ON_LED\",\"OFF_LED\",\"SET_AUTO\",\"SET_MANUAL\"],\"command_timeout_ms\":8000,\"command_format\":\"string\",\"max_samples\":10000,\"max_events\":2000},Date.now());\nflow.set(\"sv3Final\",result.state);\nreturn [{payload:result.model},result.commands,result.logs.map(x=>({payload:JSON.stringify(x)})),result.queries];",
+    "outputs": 4,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 600,
+    "y": 100,
+    "wires": [
+      [
+        "sv3_final_widget",
+        "sv3_final_debug"
+      ],
+      [
+        "sv3_final_command"
+      ],
+      [
+        "sv3_final_log"
+      ],
+      [
+        "sv3_final_history_request"
+      ]
+    ]
+  },
+  {
+    "id": "sv3_final_widget",
+    "type": "ui_template",
+    "z": "sv3_final_tab",
+    "name": "SV3 — Responsive Dashboard",
+    "group": "sv3_final_group",
+    "order": 1,
+    "width": "24",
+    "height": "0",
+    "format": "<div class=\"sv3\" ng-init=\"tab='inventory'\">\r\n  <header class=\"sv3-head\">\r\n    <div class=\"sv3-brand\"><div class=\"sv3-brand-icon\" aria-hidden=\"true\"><svg viewBox=\"0 0 32 32\"><path d=\"M5 5v23M27 5v23M5 14h22M5 25h22M10 5h5v8h-5zM19 5h5v8h-5zM9 17h6v7H9zM19 17h5v7h-5z\"/></svg></div><div><span class=\"sv3-eyebrow\">KỆ HÀNG THÔNG MINH</span><h1>Theo dõi kệ hàng</h1></div></div>\r\n    <div class=\"sv3-head-right\"><div class=\"sv3-network\"><span class=\"sv3-health-dot\" ng-class=\"m.network_state\"></span><b>{{networkLabels[m.network_state]||'Chưa nhận dữ liệu'}}</b><span class=\"sv3-update\">{{m.latest?'Cập nhật '+m.age_s+' giây trước':'Đang chờ thiết bị'}}</span></div><div class=\"sv3-source-switch\" aria-label=\"Nguồn dữ liệu\"><button ng-class=\"{active:m.mode==='live'}\" ng-click=\"send({topic:'ui/mode',payload:'live'})\">Trực tiếp</button><button ng-class=\"{active:m.mode==='demo'}\" ng-click=\"send({topic:'ui/mode',payload:'demo'})\">Thử giao diện</button></div></div>\r\n  </header>\r\n  <div class=\"sv3-demo\" ng-if=\"m.mode==='demo'\"><b>Đang dùng dữ liệu thử</b><span>Bạn có thể lấy và bổ sung hộp trên mô hình. Các nút không điều khiển thiết bị thật.</span></div>\r\n  <nav class=\"sv3-tabs\" aria-label=\"Chức năng\"><button ng-class=\"{active:tab==='inventory'}\" ng-click=\"setTab('inventory')\" ng-attr-aria-current=\"{{tab==='inventory'?'page':undefined}}\">Giám sát & điều khiển</button><button ng-class=\"{active:tab==='history'}\" ng-click=\"setTab('history')\" ng-attr-aria-current=\"{{tab==='history'?'page':undefined}}\">Lịch sử & phân tích</button><button ng-class=\"{active:tab==='settings'}\" ng-click=\"setTab('settings')\" ng-attr-aria-current=\"{{tab==='settings'?'page':undefined}}\">Cài đặt</button></nav>\r\n  <div class=\"sv3-banner\" ng-class=\"'sv3-'+m.status\" role=\"status\" aria-live=\"polite\"><div><b>{{labels[m.status]}}</b><span>{{statusHints[m.status]}}</span><span ng-if=\"m.status==='fault'\">{{m.latest.issue}}</span></div><button ng-if=\"m.status==='unconfigured'\" ng-click=\"setTab('settings')\">Đặt sức chứa</button></div>\r\n  <div class=\"sv3-notice\" ng-repeat=\"n in m.notices track by $index\" role=\"status\">{{n}}</div>\r\n\r\n  <section ng-show=\"tab==='inventory'\" aria-label=\"Giám sát và điều khiển kệ\">\r\n    <article class=\"sv3-visual\" ng-class=\"{'sv3-scene-stale':m.stale || m.status==='fault'}\">\r\n      <div class=\"sv3-visual-title\"><div><span class=\"sv3-eyebrow\">KỆ HÀNG 01</span><h2>Hàng trên kệ lúc này</h2></div><span class=\"sv3-visual-badge\" ng-class=\"'sv3-'+m.status\">{{shortLabels[m.status]}}</span></div>\r\n      <div class=\"sv3-visual-grid\">\r\n        <div class=\"sv3-scene-wrap\">        <svg class=\"sv3-rack\" viewBox=\"0 0 760 430\" role=\"img\" ng-attr-aria-label=\"{{sceneDescription}}\">\r\n          <title>{{sceneDescription}}</title>\r\n          <defs><linearGradient id=\"sv3wall\" x2=\"0\" y2=\"1\"><stop stop-color=\"#e5f3f6\"/><stop offset=\"1\" stop-color=\"#f6fbfc\"/></linearGradient><linearGradient id=\"sv3steel\" x2=\"1\"><stop stop-color=\"#4b7185\"/><stop offset=\"1\" stop-color=\"#234657\"/></linearGradient></defs>\r\n          <rect x=\"6\" y=\"6\" width=\"748\" height=\"414\" rx=\"22\" fill=\"url(#sv3wall)\"/>\r\n          <ellipse cx=\"369\" cy=\"392\" rx=\"269\" ry=\"17\" fill=\"#d5e4e9\"/>\r\n          <rect x=\"115\" y=\"72\" width=\"24\" height=\"318\" rx=\"6\" fill=\"url(#sv3steel)\"/><rect x=\"601\" y=\"72\" width=\"24\" height=\"318\" rx=\"6\" fill=\"url(#sv3steel)\"/>\r\n          <rect x=\"113\" y=\"37\" width=\"514\" height=\"43\" rx=\"9\" fill=\"#163a50\"/><text x=\"370\" y=\"65\" text-anchor=\"middle\" fill=\"white\" font-size=\"20\" font-weight=\"700\">KỆ HÀNG 01</text>\r\n          <g ng-repeat=\"level in [0,1,2,3] track by $index\"><rect x=\"132\" ng-attr-y=\"{{143+level*75}}\" width=\"476\" height=\"12\" rx=\"3\" fill=\"#4c7588\"/><rect x=\"139\" ng-attr-y=\"{{155+level*75}}\" width=\"462\" height=\"5\" fill=\"#b6cdd6\"/></g>\r\n          <g class=\"sv3-carton\" ng-repeat=\"slot in sceneSlots track by slot.id\" ng-attr-transform=\"translate({{155+(slot.id%5)*88}},{{88+Math.floor(slot.id/5)*75}})\" ng-class=\"{'is-empty':!slot.filled,'is-hidden':!slot.visible}\">\r\n            <rect x=\"0\" y=\"4\" width=\"73\" height=\"51\" rx=\"5\" fill=\"none\" stroke=\"#a9c4ce\" stroke-width=\"2\" stroke-dasharray=\"5 4\"/>\r\n            <g class=\"sv3-pack\"><path d=\"M0 11 L10 2 H63 L73 11 V55 H0Z\" fill=\"#e9af57\" style=\"fill:#e9af57\"/><path d=\"M0 11 H73 V55 H0Z\" fill=\"#eec17e\" stroke=\"#c18c42\" stroke-width=\"1.5\" style=\"fill:#eec17e\"/><path d=\"M10 2 L0 11 H73 L63 2Z\" fill=\"#f9d9a2\" style=\"fill:#f9d9a2\"/><path d=\"M30 2 H43 V55 H30Z\" fill=\"#f9e8c7\" style=\"fill:#f9e8c7\"/><rect x=\"48\" y=\"33\" width=\"17\" height=\"13\" rx=\"2\" fill=\"#fff7e9\"/><path d=\"M51 36 V43 M54 36 V43 M58 36 V43 M61 36 V43\" stroke=\"#876139\" stroke-width=\"1.5\" style=\"fill:none\"/></g>\r\n          </g>\r\n          <g><rect x=\"263\" y=\"390\" width=\"213\" height=\"26\" rx=\"7\" fill=\"#173b50\"/><text x=\"370\" y=\"409\" text-anchor=\"middle\" fill=\"#a8f0de\" font-size=\"17\">{{m.latest?(m.latest.weight_kg|number:3)+' kg':'Đang chờ dữ liệu cân'}}</text></g>\r\n          <g class=\"sv3-scene-led\" ng-class=\"{'lit':m.latest && m.latest.led_state===true && !m.stale}\"><rect x=\"649\" y=\"102\" width=\"71\" height=\"117\" rx=\"12\" fill=\"#d8e5ea\"/><circle cx=\"684\" cy=\"135\" r=\"16\" fill=\"#8d9ca4\"/><text x=\"684\" y=\"176\" text-anchor=\"middle\" font-size=\"14\" fill=\"#234657\">LED</text><text x=\"684\" y=\"197\" text-anchor=\"middle\" font-size=\"13\" fill=\"#234657\">{{m.stale?'Cũ':boolText(m.latest && m.latest.led_state)}}</text></g>\r\n          <g class=\"sv3-scene-buzzer\" ng-class=\"{'ringing':m.latest && m.latest.buzzer_state===true && !m.stale}\"><circle cx=\"684\" cy=\"280\" r=\"26\" fill=\"#234657\"/><path d=\"M670 273 H677 L688 264 V296 L677 287 H670Z\" fill=\"#edf7fa\" style=\"fill:#edf7fa\"/><g class=\"sv3-sound-waves\" stroke=\"#cb493c\" stroke-width=\"4\" fill=\"none\"><path d=\"M697 267 Q713 280 697 293\" style=\"fill:none\"/><path d=\"M705 258 Q731 280 705 302\" style=\"fill:none\"/></g><text x=\"684\" y=\"329\" text-anchor=\"middle\" font-size=\"14\" fill=\"#234657\">Còi: {{m.stale?'dữ liệu cũ':boolText(m.latest && m.latest.buzzer_state)}}</text></g>\r\n        </svg><p class=\"sv3-scene-caption\">{{sceneScaleText}}</p><div class=\"sv3-equipment\"><span>Đèn báo <b>{{boolText(m.latest && m.latest.led_state)}}</b></span><span>Còi <b>{{boolText(m.latest && m.latest.buzzer_state)}}</b></span><span ng-if=\"m.stale\">Trạng thái từ mẫu cuối</span></div></div>\r\n        <div class=\"sv3-visual-summary\">\r\n          <label class=\"sv3-muted\">Số lượng còn lại</label><div class=\"sv3-big-count\">{{m.latest?m.latest.stock_qty:'—'}}<small> sản phẩm</small></div><span class=\"sv3-estimate\">Ước lượng từ khối lượng trên cân</span>\r\n          <div class=\"sv3-metrics\"><article><label>Khối lượng hàng</label><strong>{{m.latest?(m.latest.weight_kg|number:3):'—'}} <small>kg</small></strong><span>{{m.latest?(m.latest.weight_kg*1000|number:0)+' g · Đã trừ khay':'Chờ dữ liệu cân'}}</span></article><article><label>Sức chứa tham chiếu</label><strong>{{m.latest && m.latest.capacity_weight_kg?(m.latest.capacity_weight_kg|number:1):'—'}} <small>kg</small></strong><span>{{m.latest && m.latest.capacity_qty?'Khoảng '+m.latest.capacity_qty+' sản phẩm':'Chưa được thiết lập'}}</span></article></div>\r\n          <div class=\"sv3-meter-heading\"><span>Mức đầy kệ</span><b>{{m.latest && m.latest.stock_percent!==null?(m.latest.stock_percent|number:1)+'%':'Chưa xác định'}}</b></div><div class=\"sv3-visual-meter\"><div ng-style=\"{width:((m.latest && m.latest.stock_percent!==null)?clamp(m.latest.stock_percent):0)+'%'}\" ng-class=\"{'low':m.low}\"></div></div><div class=\"sv3-meter-legend\"><span>0% · Hết hàng</span><span>Dưới 15% · Cần bổ sung</span><span>100% · Đầy</span></div>\r\n          <div class=\"sv3-motion-note\" ng-if=\"sceneMovement\" aria-live=\"polite\">{{sceneMovement}}</div>\r\n          <div class=\"sv3-control\"><h3>Điều khiển nhanh</h3><div class=\"sv3-actions\"><button class=\"sv3-primary\" ng-disabled=\"!m.canCommand\" ng-click=\"command('OFF_BUZZER')\">Tắt còi</button><button ng-disabled=\"!m.canCommand\" ng-click=\"command('ON_LED')\">Kiểm kê LED</button><button role=\"switch\" ng-attr-aria-checked=\"{{m.latest && m.latest.control_mode==='AUTO'}}\" ng-disabled=\"!m.canCommand\" ng-click=\"command(m.latest && m.latest.control_mode==='AUTO'?'SET_MANUAL':'SET_AUTO')\">Chuyển Auto/Manual</button></div><p class=\"sv3-muted\">{{m.latest && m.latest.control_mode?'Chế độ đã xác nhận: '+(m.latest.control_mode==='AUTO'?'Tự động':'Thủ công'):'Thiết bị chưa báo chế độ điều khiển.'}}</p><p class=\"sv3-muted\" ng-if=\"!m.canCommand\">{{m.command && m.command.status==='pending'?'Đang chờ kết quả lệnh trước.':'Cần dữ liệu thiết bị còn cập nhật để gửi lệnh.'}}</p>\r\n          <div class=\"sv3-command\" role=\"status\" ng-if=\"m.command\"><b>{{commandLabels[m.command.status]}}</b><span>{{actionLabels[m.command.action]||m.command.action}}</span></div>\r\n          <details class=\"sv3-more\"><summary>Điều khiển thêm</summary><div class=\"sv3-actions\"><button ng-disabled=\"!m.canCommand\" ng-click=\"command('ON_BUZZER')\">Thử bật còi</button><button ng-disabled=\"!m.canCommand\" ng-click=\"command('OFF_LED')\">Tắt LED</button><button ng-disabled=\"!m.canCommand\" ng-click=\"resetConfirm=true\" ng-if=\"!resetConfirm\">Yêu cầu reset cảnh báo</button></div><div ng-if=\"resetConfirm\" class=\"sv3-confirm\"><p>Đặt lại cảnh báo sẽ không làm tăng lượng hàng. Nếu kệ vẫn thiếu hàng, cảnh báo có thể xuất hiện lại.</p><button ng-disabled=\"!m.canCommand\" ng-click=\"command('RESET_ALERT');resetConfirm=false\">Gửi reset</button> <button ng-click=\"resetConfirm=false\">Hủy</button></div></details></div>\r\n        </div>\r\n      </div>\r\n      <div class=\"sv3-demo-tools\" ng-if=\"m.mode==='demo'\"><div><b>Thử thay đổi lượng hàng</b><span>Quan sát các hộp xuất hiện hoặc biến mất trên kệ.</span></div><div class=\"sv3-actions\"><button ng-click=\"demo(20)\">Đầy kệ</button><button ng-click=\"adjustDemo(-1)\">Lấy 1 hộp</button><button ng-click=\"adjustDemo(1)\">Bổ sung 1 hộp</button></div><details class=\"sv3-more\"><summary>Thử tình huống khác</summary><div class=\"sv3-actions\"><button ng-click=\"demo(3)\">Biên 15%</button><button ng-click=\"demo(2)\">Thấp 10%</button><button ng-click=\"demo(0)\">Hết hàng 0%</button><button ng-click=\"demo(4)\">Bổ sung 20%</button></div></details></div>\r\n    </article>\r\n    <div class=\"sv3-section-heading\"><div><h2>Mức tồn & môi trường</h2><p>Dấu — nghĩa là chưa có giá trị hợp lệ.</p></div></div>\r\n    <div class=\"sv3-gauges\"><article ng-repeat=\"g in gauges track by g.key\"><label>{{g.label}}</label><svg viewBox=\"0 0 140 102\" role=\"img\" ng-attr-aria-label=\"{{g.label+': '+g.text}}\"><path d=\"M20 73 A50 50 0 0 1 120 73\" style=\"fill:none;stroke:#e4ecef;stroke-width:12;stroke-linecap:round\"/><path d=\"M20 73 A50 50 0 0 1 120 73\" pathLength=\"100\" ng-attr-stroke-dasharray=\"{{g.percent+' 100'}}\" style=\"fill:none;stroke:#087f8c;stroke-width:12;stroke-linecap:round;transition:stroke-dasharray .6s ease\"/><text x=\"70\" y=\"72\" text-anchor=\"middle\" style=\"fill:#183b50;font-size:20px;font-weight:700\">{{g.text}}</text><text x=\"13\" y=\"97\" style=\"fill:#627786;font-size:12px\">{{g.min}}</text><text x=\"127\" y=\"97\" text-anchor=\"end\" style=\"fill:#627786;font-size:12px\">{{g.max}}</text></svg><span>{{g.note}}</span></article></div>\r\n  </section>\r\n\r\n  <section ng-show=\"tab==='history'\" aria-label=\"Lịch sử và phân tích\">\r\n    <article class=\"sv3-panel\"><div class=\"sv3-section-heading\"><div><h2>Lịch sử & phân tích</h2><p>Xem thay đổi trên kệ trong khoảng thời gian bạn chọn.</p></div><span class=\"sv3-source-chip\">{{m.historySource==='database'?'Lịch sử đã lưu':'Dữ liệu phiên hiện tại'}}</span></div>\r\n      <div class=\"sv3-filters\"><label>Từ<input type=\"datetime-local\" ng-model=\"from\" ng-change=\"followLatest=false;refresh()\"></label><label>Đến<input type=\"datetime-local\" ng-model=\"to\" ng-change=\"followLatest=false;refresh()\"></label><button ng-click=\"lastHour()\">Giờ gần nhất</button><button class=\"sv3-primary\" ng-click=\"refresh()\">Lọc</button></div>\r\n      <div class=\"sv3-history-actions\"><span class=\"sv3-muted\">{{rows.length}} mẫu · {{events.length}} sự kiện {{followLatest?'· Tự cập nhật giờ gần nhất':''}}</span><div class=\"sv3-actions\"><button ng-click=\"queryHistory()\" ng-disabled=\"m.mode!=='live' || m.query\">{{m.query?'Đang tải…':'Tải lịch sử đã lưu'}}</button><button ng-click=\"send({topic:'ui/history/session'})\">Xem dữ liệu phiên</button><button ng-click=\"exportSamples()\" ng-disabled=\"!rows.length\">Xuất CSV dữ liệu</button><button ng-click=\"exportEvents()\" ng-disabled=\"!events.length\">Xuất CSV sự kiện</button></div></div><p class=\"sv3-filter-feedback\" role=\"status\">{{filterError || exportNotice}}</p>\r\n      <div class=\"sv3-metrics sv3-analytics\"><article><label>Tốc độ giảm tồn</label><strong>{{analytics.rate!==null?(analytics.rate|number:2):'—'}} <small>sp/giờ</small></strong><span>{{analytics.reason}}</span></article><article><label>Ước tính thời gian cạn hàng</label><strong>{{analytics.eta!==null?(analytics.eta|number:1):'—'}} <small>giờ</small></strong><span>Tính từ mẫu cuối, nếu tốc độ giảm giữ nguyên</span></article></div>\r\n      <div class=\"sv3-chart-tabs\"><button ng-repeat=\"metric in chartMetrics\" ng-class=\"{active:chartMetric===metric.key}\" ng-click=\"setMetric(metric.key)\">{{metric.label}}</button></div>\r\n      <svg class=\"sv3-chart\" viewBox=\"0 0 900 210\" role=\"img\" ng-attr-aria-label=\"{{'Biểu đồ '+chartUnit+' theo thời gian'}}\"><title>{{chartUnit}} theo thời gian</title><line x1=\"45\" y1=\"15\" x2=\"45\" y2=\"175\" stroke=\"#d8e4ea\"/><line x1=\"45\" y1=\"175\" x2=\"880\" y2=\"175\" stroke=\"#d8e4ea\"/><polyline ng-repeat=\"segment in chart.segments track by $index\" ng-attr-points=\"{{segment}}\" style=\"fill:none;stroke:#087f8c;stroke-width:3\"/><text x=\"5\" y=\"25\">{{chart.max|number:1}}</text><text x=\"5\" y=\"178\">{{chart.min|number:1}}</text><text x=\"45\" y=\"202\">{{chart.first}}</text><text x=\"880\" y=\"202\" text-anchor=\"end\">{{chart.last}}</text><text x=\"450\" y=\"90\" text-anchor=\"middle\" ng-if=\"!chart.segments.length\">Chưa có dữ liệu trong khoảng này</text></svg>\r\n      <details class=\"sv3-more\"><summary>Cách đọc biểu đồ & số liệu ước tính</summary><p class=\"sv3-muted\">Tốc độ được tính từ ít nhất 3 mẫu hợp lệ trong 60 giây, sau lần bổ sung hàng hoặc gián đoạn gần nhất. Đây là mức giảm tồn ròng, không đồng nghĩa doanh số. Biểu đồ ngắt đường khi thiếu dữ liệu quá 30 giây.</p><p class=\"sv3-muted\">Nguồn đang có tối đa {{m.limits.samples}} mẫu và {{m.limits.events}} sự kiện. CSV xuất dữ liệu trong khoảng lọc; muốn xem thêm hãy tải lịch sử đã lưu theo khoảng nhỏ hơn.</p></details>\r\n      <div class=\"sv3-scroll\"><table><caption>50 mẫu mới nhất · CSV xuất {{rows.length}} mẫu đang lọc</caption><thead><tr><th>Thời điểm</th><th>Khối lượng (kg)</th><th>Số lượng</th><th>Tồn (%)</th><th>Chất lượng</th></tr></thead><tbody><tr ng-repeat=\"r in rows.slice(-50).reverse() track by $index\"><td>{{r.timestamp|date:'dd/MM/yyyy HH:mm:ss'}}</td><td>{{r.weight_kg|number:3}}</td><td>{{r.stock_qty}}</td><td>{{r.stock_percent===null?'—':(r.stock_percent|number:1)}}</td><td>{{r.sensor_ok?(r.historical?'Lịch sử / đồng bộ':'Hợp lệ'):r.issue}}</td></tr><tr ng-if=\"!rows.length\"><td colspan=\"5\" class=\"sv3-empty-table\">Chưa có mẫu nào. Hãy chọn khoảng thời gian khác hoặc chờ dữ liệu từ kệ.</td></tr></tbody></table></div>\r\n    </article>\r\n    <article class=\"sv3-panel sv3-space\"><h2>Nhật ký sự kiện</h2><div class=\"sv3-scroll\"><table><caption>100 sự kiện mới nhất trong khoảng lọc</caption><thead><tr><th>Thời điểm</th><th>Sự kiện</th><th>Chi tiết</th></tr></thead><tbody><tr ng-repeat=\"e in events.slice(-100).reverse() track by $index\"><td>{{e.timestamp|date:'dd/MM/yyyy HH:mm:ss'}}</td><td><span class=\"sv3-event-label\">{{eventLabels[e.kind]||e.kind}}</span></td><td>{{e.detail}}</td></tr><tr ng-if=\"!events.length\"><td colspan=\"3\" class=\"sv3-empty-table\">Chưa có sự kiện trong khoảng này.</td></tr></tbody></table></div></article>\r\n  </section>\r\n\r\n  <section ng-show=\"tab==='settings'\" aria-label=\"Cài đặt và thông tin thiết bị\"><div class=\"sv3-section-heading\"><div><h2>Cài đặt kệ hàng</h2><p>Thiết lập sức chứa để mức tồn kho được hiển thị đúng.</p></div></div><div class=\"sv3-grid\">\r\n    <article class=\"sv3-panel\"><h3>Sức chứa tham chiếu</h3><label for=\"sv3-capacity-weight\">Khối lượng hàng khi đầy kệ (kg)</label><form ng-submit=\"send({topic:'ui/capacity-weight',payload:capacityWeightInput})\"><div class=\"sv3-actions sv3-space-small\"><input id=\"sv3-capacity-weight\" type=\"number\" min=\"0.001\" step=\"0.001\" ng-model=\"capacityWeightInput\" required placeholder=\"Ví dụ: 5\"><button class=\"sv3-primary\" type=\"submit\">Áp dụng kg</button></div></form><p class=\"sv3-muted\">Đây là khối lượng hàng, không gồm khay. Mức tồn được tính theo tỷ lệ khối lượng hiện tại so với khi đầy.</p><details class=\"sv3-more\"><summary>Thiết lập bằng số sản phẩm</summary><label for=\"sv3-capacity\">Số sản phẩm khi đầy kệ</label><form ng-submit=\"setCapacity()\"><div class=\"sv3-actions sv3-space-small\"><input id=\"sv3-capacity\" type=\"number\" min=\"1\" max=\"100000\" step=\"1\" ng-model=\"capacityInput\" required placeholder=\"Ví dụ: 20\"><button type=\"submit\">Áp dụng</button></div></form><p class=\"sv3-muted\">Khối lượng đầy kệ sẽ được suy ra theo khối lượng một sản phẩm đã cấu hình. Thiết lập này chỉ áp dụng tại ứng dụng; cấu hình hợp lệ từ thiết bị được ưu tiên.</p></details></article>\r\n    <article class=\"sv3-panel\"><h3>Quy ước cảnh báo</h3><div class=\"sv3-rule\"><span class=\"sv3-rule-tag sv3-normal\">Bình thường</span><span>Từ 30% trở lên</span></div><div class=\"sv3-rule\"><span class=\"sv3-rule-tag sv3-warning\">Lưu ý</span><span>Từ 15% đến dưới 30%</span></div><div class=\"sv3-rule\"><span class=\"sv3-rule-tag sv3-low\">Cần bổ sung</span><span>Dưới 15%</span></div><div class=\"sv3-rule\"><span class=\"sv3-rule-tag sv3-empty\">Hết hàng</span><span>0%</span></div><p class=\"sv3-muted\">Sau khi đã báo tồn thấp, cảnh báo được giữ đến khi bổ sung lên ít nhất 20% để tránh bật/tắt liên tục.</p></article>\r\n    <article class=\"sv3-panel sv3-wide\"><details class=\"sv3-device-details\"><summary>Thông tin kết nối & thiết bị</summary><div class=\"sv3-grid sv3-space\"><div><div class=\"sv3-kv\"><span>Mã thiết bị</span><b>{{m.latest?m.latest.device_id:'Chưa nhận được'}}</b></div><div class=\"sv3-kv\"><span>Kết nối MQTT</span><b>{{m.mqtt==='on'?'Đã kết nối':m.mqtt==='off'?'Đang ngắt':'Chưa xác nhận'}}</b></div><div class=\"sv3-kv\"><span>Tình trạng dữ liệu</span><b>{{networkLabels[m.network_state]||'Chưa nhận dữ liệu'}}</b></div></div><div><div class=\"sv3-kv\"><span>Thời gian hoạt động</span><b>{{m.latest && m.latest.uptime_s!==null?m.latest.uptime_s+' giây':'—'}}</b></div><div class=\"sv3-kv\"><span>Tín hiệu Wi-Fi</span><b>{{m.latest && m.latest.rssi!==null?m.latest.rssi+' dBm':'—'}}</b></div><div class=\"sv3-kv\"><span>Gói không hợp lệ</span><b>{{m.rejected||0}}</b></div></div></div><p class=\"sv3-muted\">Quá 15 giây chưa có mẫu mới: dữ liệu cũ. Watchdog 30 giây hoặc LWT báo mất kết nối: thiết bị offline. Kết nối broker không thay thế xác nhận thiết bị còn hoạt động.</p><div class=\"sv3-command\" ng-if=\"m.command\"><span>Mã yêu cầu gần nhất: {{m.command.command_id}}</span></div></details></article>\r\n  </div></section>\r\n  <footer><span>Nhóm 18 · Kệ hàng thông minh báo tồn kho</span><span>SV3 · Lê Thị Hằng</span></footer>\r\n</div>\r\n<style>\r\nmd-card.sv3-final-card{max-width:calc(100vw - 24px)!important}\r\n.sv3{--ink:#183b50;--muted:#587080;--line:#e0e9ee;--teal:#087f8c;font:16px/1.5 \"Segoe UI\",Arial,sans-serif;color:var(--ink);background:#f3f7f9;padding:22px;border-radius:16px;box-sizing:border-box}\r\n.sv3 *{box-sizing:border-box}.sv3 h1,.sv3 h2,.sv3 h3,.sv3 p{background:transparent!important;color:inherit}.sv3 h1{font-size:27px;line-height:1.2;margin:4px 0 0;font-weight:750}.sv3 h2{font-size:21px;line-height:1.3;margin:5px 0;font-weight:700}.sv3 h3{font-size:17px;margin:0 0 12px;font-weight:700}.sv3 p{margin:8px 0 14px}.sv3 .sv3-muted{font-size:14px;color:var(--muted)}.sv3 button,.sv3 input{font:inherit}.sv3 button{min-height:44px;padding:10px 15px;border:1px solid #cad9e1;border-radius:9px;background:#fff;color:var(--ink);font-size:14px;font-weight:600;cursor:pointer;transition:background .15s,border-color .15s}.sv3 button:hover{background:#edf7f7;border-color:#90bfc3}.sv3 button:disabled{opacity:.45;cursor:not-allowed}.sv3 button:focus-visible,.sv3 input:focus-visible,.sv3 summary:focus-visible{outline:3px solid #1096a4;outline-offset:3px}.sv3 button.sv3-primary{color:#fff;background:var(--teal);border-color:var(--teal)}.sv3 button.sv3-primary:hover{background:#066b77}.sv3 input{min-height:46px;padding:10px 12px;border:1px solid #cad9e1;border-radius:8px;background:#fff;color:var(--ink);width:100%;min-width:0}.sv3 label{display:block;font-size:14px;color:var(--muted)}\r\n.sv3-head{display:flex;justify-content:space-between;align-items:center;gap:24px;padding:6px 0 20px}.sv3-brand{display:flex;gap:13px;align-items:center}.sv3-brand-icon{background:#e1f0f0;border-radius:14px;padding:12px;flex:none}.sv3-brand-icon svg{width:30px;height:30px;display:block}.sv3-brand-icon path{fill:none!important;stroke:#087f8c!important;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.sv3-eyebrow{font-size:12px;letter-spacing:.09em;color:#547584;font-weight:700}.sv3-head-right{display:flex;flex-direction:column;gap:9px;align-items:flex-end}.sv3-network{display:flex;align-items:center;gap:7px;font-size:13px}.sv3-update{color:var(--muted);padding-left:6px;border-left:1px solid #d5e0e6}.sv3-health-dot{width:9px;height:9px;border-radius:50%;background:#8d9fa9;flex:none}.sv3-health-dot.ONLINE{background:#19815b}.sv3-health-dot.OFFLINE{background:#c33e3e}.sv3-health-dot.STALE{background:#b77b16}.sv3-source-switch{display:flex;gap:3px;background:#e6edf1;border-radius:10px;padding:3px}.sv3-source-switch button{min-height:32px;padding:5px 12px;font-size:13px;border:0;background:transparent;color:#536d7d}.sv3-source-switch button.active{background:white;box-shadow:0 1px 3px #183b5018;color:#183b50}\r\n.sv3-tabs{display:flex;gap:6px;border-bottom:1px solid #dce6ec;margin-bottom:18px;padding-bottom:0}.sv3-tabs button{border:0;border-bottom:3px solid transparent;border-radius:0;background:transparent;padding:13px 18px;min-height:50px;color:#617989}.sv3-tabs button.active{color:#087f8c;border-bottom-color:#087f8c;font-weight:700}.sv3-tabs button:hover{background:#eaf2f5}.sv3-banner{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:14px 18px;border-radius:11px;border:1px solid #dce6ec;border-left:4px solid #8c9fa9;background:#eaf0f4;margin-bottom:18px;font-size:14px}.sv3-banner b{display:block;font-size:15px}.sv3-banner span{display:block;margin-top:2px}.sv3-normal{background:#e4f4ec;border-color:#b9dfce;color:#186648}.sv3-warning,.sv3-unconfigured{background:#fff6df;border-color:#ecd6a2;color:#815900}.sv3-low{background:#fff0df;border-color:#e7be90;color:#9a4d10}.sv3-empty,.sv3-fault,.sv3-anomaly{background:#fce9e7;border-color:#eab8b3;color:#a23229}.sv3-demo{display:flex;gap:12px;flex-wrap:wrap;align-items:center;padding:10px 14px;background:#fff5dc;border:1px solid #e9d5a0;border-radius:9px;font-size:13px;color:#765600;margin-bottom:12px}.sv3-notice{padding:12px;background:#fff3d5;border-radius:8px;margin-bottom:12px;font-size:14px}\r\n.sv3-visual,.sv3-panel{background:#fff;border:1px solid var(--line);border-radius:15px;padding:24px;box-shadow:0 3px 14px #183b5005}.sv3-visual-title{display:flex;align-items:center;justify-content:space-between;gap:12px}.sv3-visual-badge,.sv3-source-chip{padding:7px 12px;border:1px solid #dce7ed;border-radius:20px;font-size:13px;font-weight:600;white-space:nowrap}.sv3-visual-grid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(300px,1fr);gap:30px;align-items:start;margin-top:16px}.sv3-scene-wrap{padding:14px 0 0}.sv3-rack{width:100%;height:auto;display:block}.sv3-scene-caption{font-size:13px;color:var(--muted);text-align:center;margin:10px 12px!important}.sv3-equipment{display:flex;justify-content:center;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--muted)}.sv3-equipment>span{padding:5px 10px;border-radius:6px;background:#f0f5f7}.sv3-equipment b{color:var(--ink);margin-left:5px}.sv3-big-count{font-size:58px;line-height:1.1;font-weight:750;letter-spacing:-2px;margin:6px 0 4px;color:#173d50}.sv3-big-count small{font-size:18px;letter-spacing:0;font-weight:400;margin-left:5px}.sv3-estimate{font-size:13px;color:var(--muted)}.sv3-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:18px 0}.sv3-metrics article{background:#f4f8fa;border:1px solid #e9eff3;border-radius:10px;padding:12px 14px;min-width:0}.sv3-metrics strong{display:block;font-size:23px;font-weight:700;margin:4px 0}.sv3-metrics small{font-size:14px;font-weight:400}.sv3-metrics article>span{font-size:12px;color:var(--muted)}.sv3-meter-heading{display:flex;justify-content:space-between;font-size:14px}.sv3-visual-meter{height:9px;background:#e5edf1;border-radius:10px;overflow:hidden;margin:7px 0}.sv3-visual-meter>div{height:100%;background:#148e83;transition:width .6s ease}.sv3-visual-meter>div.low{background:#d28736}.sv3-meter-legend{display:flex;justify-content:space-between;gap:8px;color:var(--muted);font-size:11px}.sv3-motion-note{background:#edf7f3;border-radius:7px;padding:8px 11px;margin-top:12px;font-size:13px;color:#266c56}.sv3-control{border-top:1px solid var(--line);margin-top:18px;padding-top:17px}.sv3-control h3{font-size:15px}.sv3-actions{display:flex;flex-wrap:wrap;gap:8px}.sv3-actions input{flex:1;width:130px}.sv3-command{display:flex;flex-direction:column;gap:4px;background:#edf5f7;border:1px solid #d8e9ec;border-radius:9px;padding:11px 12px;margin:12px 0;font-size:13px;overflow-wrap:anywhere}.sv3-command b{color:#145b65}.sv3-confirm{padding:12px;border:1px solid #e4c5a6;border-radius:9px;background:#fff6e9;margin-top:12px;font-size:14px}.sv3-more{margin-top:14px}.sv3 summary{cursor:pointer;color:#426778;font-size:14px;font-weight:600;min-height:40px;padding:8px 0;list-style-position:inside}.sv3-more[open]>summary{margin-bottom:8px}.sv3-demo-tools{display:flex;align-items:center;flex-wrap:wrap;gap:14px 20px;border-top:1px dashed #d8e3e9;margin-top:22px;padding-top:18px}.sv3-demo-tools>div:first-child{flex:1;min-width:220px;font-size:14px}.sv3-demo-tools>div:first-child span{display:block;font-size:13px;color:var(--muted);margin-top:3px}.sv3-demo-tools .sv3-more{flex-basis:100%;margin-top:0}.sv3-section-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:23px 0 15px}.sv3-section-heading p{font-size:14px;color:var(--muted);margin:4px 0}.sv3-panel>.sv3-section-heading{margin-top:0}.sv3-gauges{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:15px}.sv3-gauges article{background:#fff;border:1px solid var(--line);border-radius:13px;padding:16px;text-align:center}.sv3-gauges label{font-size:15px;font-weight:600;color:var(--ink)}.sv3-gauges svg{display:block;height:120px;width:100%;margin-top:5px}.sv3-gauges span{font-size:12px;color:var(--muted)}\r\n.sv3-carton .sv3-pack{opacity:1;transform:translateY(0);transition:opacity .5s ease,transform .5s ease}.sv3-carton.is-empty .sv3-pack{opacity:0;transform:translateY(-14px)}.sv3-carton.is-hidden{opacity:0}.sv3-scene-led.lit circle{fill:#e34939;animation:sv3-led-pulse 1.4s ease-in-out infinite}.sv3-sound-waves{opacity:0}.sv3-scene-buzzer.ringing .sv3-sound-waves{animation:sv3-ring 1s ease-in-out infinite}.sv3-scene-stale .sv3-rack{opacity:.5}.sv3-scene-stale *{animation:none!important}@keyframes sv3-led-pulse{50%{filter:drop-shadow(0 0 7px #f06857)}}@keyframes sv3-ring{0%,100%{opacity:.25}50%{opacity:1}}\r\n.sv3-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}.sv3-wide{grid-column:1/-1}.sv3-space{margin-top:20px}.sv3-space-small{margin-top:8px}.sv3-kv{display:flex;justify-content:space-between;gap:18px;padding:11px 0;border-bottom:1px solid #e8eff3;font-size:14px}.sv3-kv b{text-align:right;overflow-wrap:anywhere}.sv3-rule{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid #e8eff3;font-size:14px}.sv3-rule-tag{border:0;border-radius:6px;font-size:13px;padding:4px 10px}.sv3-device-details>summary{font-size:17px;color:var(--ink)}.sv3-filters{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto auto;align-items:end;gap:12px;background:#f5f8fa;border-radius:10px;padding:15px}.sv3-filters label input{margin-top:5px}.sv3-history-actions{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:14px 0}.sv3-history-actions .sv3-actions button{font-size:13px;min-height:40px}.sv3-filter-feedback{font-size:14px;color:#9a4d10;margin:0!important;min-height:4px}.sv3-analytics article{padding:16px 18px}.sv3-analytics strong{font-size:30px}.sv3-chart-tabs{display:flex;flex-wrap:wrap;gap:6px;border-bottom:1px solid #e3ebf0;padding-bottom:10px}.sv3-chart-tabs button{border-color:transparent;background:#f2f6f8;min-height:40px}.sv3-chart-tabs button.active{color:#087f8c;border-color:#9ec9cc;background:#e8f4f4}.sv3-chart{display:block;width:100%;height:auto;min-height:150px;font:13px \"Segoe UI\",Arial,sans-serif;fill:#587080;margin-top:20px}.sv3-scroll{overflow-x:auto}.sv3 table{width:100%;border-collapse:collapse;font-size:14px;text-align:left}.sv3 caption{font-size:13px;color:var(--muted);text-align:left;padding:16px 0 10px}.sv3 th{padding:12px;background:#f1f6f8;white-space:nowrap;color:#426474;font-weight:600}.sv3 td{padding:13px 12px;border-bottom:1px solid #e6edf1;vertical-align:top}.sv3 tbody tr:hover{background:#f8fbfc}.sv3-empty-table{text-align:center;padding:26px!important;color:var(--muted)}.sv3-event-label{background:#edf3f6;display:inline-block;padding:3px 8px;border-radius:5px;font-size:12px;white-space:nowrap}.sv3 footer{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-top:24px;font-size:12px;color:#6b8391}\r\n@media(max-width:1000px){.sv3-visual-grid{grid-template-columns:minmax(0,1fr) minmax(280px,1fr);gap:20px}.sv3-head{align-items:flex-start}.sv3-network{flex-wrap:wrap;justify-content:flex-end}.sv3-update{width:100%;text-align:right;border:0}.sv3-source-switch button{min-height:40px}}@media(max-width:760px){.sv3{padding:13px}.sv3-head{gap:13px;flex-wrap:wrap;padding-bottom:16px}.sv3 h1{font-size:24px}.sv3-brand-icon{padding:9px}.sv3-brand-icon svg{width:26px;height:26px}.sv3-head-right{flex-direction:row;justify-content:space-between;align-items:center;width:100%}.sv3-network{justify-content:flex-start;gap:5px;font-size:12px}.sv3-update{text-align:left;padding:0}.sv3-eyebrow{font-size:11px}.sv3-source-switch button{padding:7px 10px;font-size:12px}.sv3-tabs{gap:0}.sv3-tabs button{padding:11px 7px;font-size:12px;flex:1;min-width:0}.sv3-banner{padding:12px 13px;font-size:13px}.sv3-banner b{font-size:14px}.sv3-visual,.sv3-panel{padding:16px}.sv3 h2{font-size:19px}.sv3-visual-badge{padding:6px 9px;font-size:12px}.sv3-visual-grid{grid-template-columns:1fr;gap:20px}.sv3-scene-wrap{padding-top:0}.sv3-visual-summary{border-top:1px solid var(--line);padding-top:18px}.sv3-big-count{font-size:48px}.sv3-control .sv3-actions button{flex:1;min-width:100px}.sv3-gauges{grid-template-columns:1fr;gap:10px}.sv3-gauges article{display:grid;grid-template-columns:minmax(0,1fr) 140px;align-items:center;text-align:left;padding:14px 17px}.sv3-gauges svg{grid-column:2;grid-row:1/3;height:98px;margin:0}.sv3-gauges span{grid-column:1;grid-row:2}.sv3-grid{grid-template-columns:1fr}.sv3-section-heading{flex-wrap:wrap}.sv3-filters{grid-template-columns:1fr 1fr;padding:12px;gap:10px}.sv3-history-actions .sv3-actions{width:100%}.sv3-history-actions .sv3-actions button{flex:1;min-width:135px;min-height:44px}.sv3-metrics{gap:9px}.sv3-metrics article{padding:11px}.sv3-metrics strong{font-size:22px}.sv3-analytics{grid-template-columns:1fr}.sv3-demo-tools .sv3-actions{width:100%}.sv3-demo-tools .sv3-actions button{flex:1;padding:9px 8px}.sv3-meter-legend{font-size:10px}.sv3 footer{font-size:11px}.sv3-source-chip{font-size:12px}.sv3-rule{font-size:13px}}\r\n@media(prefers-reduced-motion:reduce){.sv3 *{animation:none!important;transition:none!important}.sv3-scene-buzzer.ringing .sv3-sound-waves{opacity:1}}\r\n</style>\r\n<script>\n/* Loaded before Angular widget code. Also exercised by node:test. */\n(function(root){\n 'use strict';\n function analytics(rows, stale, status, gapMs) {\n  let run=[];\n  for (const r of rows) {\n   if (!r.sensor_ok) {run=[];continue;}\n   const prev=run[run.length-1];\n   if (prev && (r.stock_qty>prev.stock_qty || r.timestamp-prev.timestamp>gapMs)) run=[];\n   run.push(r);\n  }\n  const unavailable=reason=>({rate:null,eta:null,reason});\n  if (stale || status==='fault' || status==='offline' || status==='anomaly') return unavailable('Dữ liệu trực tiếp lỗi/quá hạn hoặc có bất thường');\n  if (run.length<3) return unavailable('Cần ít nhất 3 mẫu sau bổ sung/mất dữ liệu');\n  const first=run[0],last=run[run.length-1],dt=last.timestamp-first.timestamp,delta=first.stock_qty-last.stock_qty;\n  if (dt<60000) return unavailable('Cần quan sát ít nhất 60 giây');\n  if (delta<=0) return unavailable('Chưa có mức giảm tồn để ước tính');\n  const rate=delta/(dt/3600000);\n  return {rate,eta:last.stock_qty/rate,reason:'Từ '+run.length+' mẫu hợp lệ sau bổ sung/mất dữ liệu'};\n }\n function csv(headers,rows) {\n  const cell=v=>{\n   let s=v===null||v===undefined?'':String(v);\n   if (/^[\\s]*[=+@-]/.test(s)) s=\"'\"+s;\n   return '\"'+s.replace(/\"/g,'\"\"')+'\"';\n  };\n  return '\\uFEFF'+[headers,...rows].map(r=>r.map(cell).join(',')).join('\\r\\n')+'\\r\\n';\n }\n function chart(rows,key){\n  const valid=rows.filter(r=>typeof r[key]==='number' && Number.isFinite(r[key]) &&\n   (!['stock_qty','weight_kg'].includes(key)||r.sensor_ok));\n  if(!valid.length)return {segments:[],max:1,min:0,first:'',last:''};\n  const min=Math.min(0,...valid.map(r=>r[key])),max=Math.max(min+1,...valid.map(r=>r[key]));\n  const first=valid[0].timestamp,last=valid[valid.length-1].timestamp,segments=[];\n  let segment=[],previous=null;\n  const stride=Math.max(1,Math.ceil(valid.length/300));\n  for(let i=0;i<valid.length;i++){\n   const r=valid[i];\n   if(previous && r.timestamp-previous.timestamp>30000){if(segment.length)segments.push(segment.join(' '));segment=[];}\n   if(i%stride===0||i===valid.length-1)segment.push((45+(r.timestamp-first)/Math.max(1,last-first)*835)+','+(175-(r[key]-min)/(max-min)*150));\n   previous=r;\n  }\n  if(segment.length)segments.push(segment.join(' '));\n  return {segments,max,min,first:new Date(first).toLocaleTimeString('vi-VN'),last:new Date(last).toLocaleTimeString('vi-VN')};\n }\n root.sv3Analytics=analytics;root.sv3CSV=csv;\n root.sv3Chart=chart;\n if(typeof module!=='undefined')module.exports={analytics,csv,chart};\n})(typeof window!=='undefined'?window:globalThis);\n\n\r\n(function(scope){\r\n scope.tab='inventory';\r\n scope.setTab=function(tab){scope.tab=tab};\r\n scope.networkLabels={ONLINE:'Thiết bị đang hoạt động',STALE:'Đang chờ cập nhật',OFFLINE:'Mất kết nối thiết bị',UNKNOWN:'Chưa nhận dữ liệu'};\r\n scope.shortLabels={waiting:'Đang chờ',normal:'Bình thường',warning:'Lưu ý',low:'Cần bổ sung',empty:'Hết hàng',offline:'Mất cập nhật',fault:'Cần kiểm tra cân',anomaly:'Bất thường',unconfigured:'Chưa đặt sức chứa'};\r\n scope.statusHints={waiting:'Bật thiết bị để bắt đầu theo dõi. Bạn cũng có thể chọn Thử giao diện.',normal:'Lượng hàng trên kệ đang ở mức ổn định.',warning:'Lượng hàng đang giảm. Bạn có thể chuẩn bị bổ sung.',low:'Kệ sắp hết hàng. Hãy bổ sung để tránh gián đoạn.',empty:'Kệ đang trống. Hãy bổ sung hàng.',offline:'Đang giữ dữ liệu cuối đã nhận. Hãy kiểm tra thiết bị và kết nối Wi-Fi.',fault:'Chờ giá trị cân hợp lệ trước khi tiếp tục điều khiển.',anomaly:'Kiểm tra hàng và thiết bị tại kệ trước khi tiếp tục.',unconfigured:'Cho biết khối lượng hàng khi đầy kệ để tính mức tồn.'};\r\n scope.actionLabels={OFF_BUZZER:'Tắt còi',ON_BUZZER:'Thử bật còi',RESET_ALERT:'Đặt lại cảnh báo',ON_LED:'Bật đèn tìm kệ',OFF_LED:'Tắt đèn tìm kệ',SET_AUTO:'Chuyển sang tự động',SET_MANUAL:'Chuyển sang thủ công'};\r\n scope.eventLabels={LOW:'Tồn kho thấp',EMPTY:'Hết hàng',RECOVERED:'Đã bổ sung',ANOMALY:'Bất thường',ANOMALY_CLEARED:'Hết bất thường',OFFLINE:'Mất cập nhật',ONLINE:'Đã kết nối lại',SYSTEM_OFFLINE:'Thiết bị offline',SYSTEM_ONLINE:'Thiết bị online',COMMAND_SENT:'Đã gửi yêu cầu',COMMAND_ACK:'Thiết bị phản hồi',COMMAND_OBSERVED:'Đã nhận trạng thái',COMMAND_TIMEOUT:'Chưa nhận xác nhận',COMMAND_DEMO:'Thử điều khiển',MODE:'Đổi nguồn dữ liệu',CAPACITY:'Đặt sức chứa',SENSOR_FAULT:'Lỗi cân',SENSOR_RECOVERED:'Cân hoạt động lại',REJECTED:'Dữ liệu chưa hợp lệ',MUTE:'Tắt còi',HISTORY_REQUEST:'Tải lịch sử',HISTORY_ERROR:'Lỗi tải lịch sử'};\r\n scope.m={notices:[],history:[],events:[],limits:{samples:10000,events:2000}};\r\n scope.labels={waiting:'Chưa có dữ liệu',normal:'Tồn kho bình thường',warning:'Lưu ý: lượng hàng dưới 30%',low:'Cảnh báo: tồn kho thấp',empty:'Kệ đã hết hàng',offline:'Thiết bị không cập nhật',fault:'Dữ liệu cân chưa hợp lệ',anomaly:'Thiết bị báo bất thường — cần kiểm tra kệ',unconfigured:'Chưa cấu hình sức chứa'};\r\n scope.commandLabels={pending:'Đã gửi — chờ thiết bị xác nhận',applied:'Thiết bị xác nhận đã thực thi',rejected:'Thiết bị từ chối lệnh',timeout:'Hết thời gian chờ — chưa xác nhận thực thi',observed:'Đã quan sát trạng thái phù hợp qua telemetry',demo:'Đã thử giao diện — không gửi đến thiết bị'};\r\n scope.boolText=function(v){return v===true?'Bật':v===false?'Tắt':'Chưa có phản hồi'};\r\n scope.clamp=function(v){return Math.max(0,Math.min(100,v))};\r\n scope.Math=Math;\r\n scope.chartMetric='stock_qty';scope.chartMetrics=[{key:'stock_qty',label:'Số lượng (sp)'},{key:'weight_kg',label:'Khối lượng (kg)'},{key:'temperature',label:'Nhiệt độ (°C)'},{key:'humidity',label:'Độ ẩm (%)'}];\r\n scope.setMetric=function(key){scope.chartMetric=key;scope.refresh()};\r\n scope.updateGauges=function(){var d=scope.m.latest;scope.gauges=[{key:'stock_percent',label:'Tồn kho',min:0,max:100,unit:'%',note:'Dưới 15% cần bổ sung'},{key:'temperature',label:'Nhiệt độ',min:-10,max:60,unit:'°C',note:'Nhiệt độ quanh kệ'},{key:'humidity',label:'Độ ẩm',min:0,max:100,unit:'%',note:'Độ ẩm không khí'}].map(function(g){var v=d?d[g.key]:null;g.text=typeof v==='number'?v.toFixed(1)+' '+g.unit:'—';g.percent=typeof v==='number'?scope.clamp((v-g.min)/(g.max-g.min)*100):0;return g})};\r\n scope.sceneSlots=Array.from({length:20},function(_,i){return {id:i,filled:false,visible:true}});\r\n scope.adjustDemo=function(delta){if(scope.m.mode==='demo')scope.demo(Math.max(0,Math.min(20,(scope.m.latest?scope.m.latest.stock_qty:0)+delta)))};\r\n var previousScene=null;\r\n scope.updateScene=function(){\r\n  var d=scope.m.latest,cap=d&&d.capacity_qty,qty=d&&d.stock_qty;\r\n  var count=cap?Math.min(20,cap):20;\r\n  var filled=d&&cap?(cap<=20?Math.min(qty,count):Math.round(Math.min(1,qty/cap)*20)):0;\r\n  scope.sceneSlots.forEach(function(slot){slot.visible=slot.id<count;slot.filled=slot.id<filled});\r\n  scope.sceneScaleText=!d?'Mô hình đang chờ dữ liệu từ cân.':!cap?'Đã có số lượng; cần sức chứa để minh họa mức đầy kệ.':cap<=20?'Mỗi hộp trong hình tương ứng 1 sản phẩm ước lượng.':'20 biểu tượng biểu diễn tỷ lệ đầy kệ; không phải từng sản phẩm.';\r\n  scope.sceneDescription='Mô hình kệ hàng. '+(d?qty+' sản phẩm ước lượng. ':'Chưa có dữ liệu. ')+scope.sceneScaleText;\r\n  if(d && previousScene && previousScene.mode===scope.m.mode && !scope.m.stale && d.sensor_ok && qty!==previousScene.qty)scope.sceneMovement=qty<previousScene.qty?'Vừa lấy ra khoảng '+(previousScene.qty-qty)+' sản phẩm.':'Vừa bổ sung khoảng '+(qty-previousScene.qty)+' sản phẩm.';\r\n  if(!d || !previousScene || previousScene.mode!==scope.m.mode)scope.sceneMovement='';\r\n  if(d)previousScene={mode:scope.m.mode,qty:qty};else previousScene=null;\r\n };\r\n scope.followLatest=true;scope.from=new Date(Date.now()-3600000);scope.to=new Date(Date.now()+60000);\r\n scope.command=function(action){scope.send({topic:'ui/command',payload:action})};\r\n scope.setCapacity=function(){scope.send({topic:'ui/capacity',payload:scope.capacityInput})};\r\n scope.demo=function(q){scope.send({topic:'demo/telemetry',payload:{device_id:'ESP32_SHELF_01',weight_kg:Number((q*0.2).toFixed(3)),stock_qty:q,capacity_qty:20,temperature:27,humidity:62,led_state:q<3,buzzer_state:q===0,anomaly:false}})};\r\n scope.lastHour=function(){scope.followLatest=true;scope.from=new Date(Date.now()-3600000);scope.to=new Date(Date.now()+60000);scope.refresh()};\r\n scope.refresh=function(){\r\n  if(scope.followLatest){scope.from=new Date(Date.now()-3600000);scope.to=new Date(Date.now()+60000);}\r\n  var a=scope.from instanceof Date?scope.from.getTime():NaN,b=scope.to instanceof Date?scope.to.getTime():NaN;\r\n  scope.filterError=(!isFinite(a)||!isFinite(b)||a>b)?'Khoảng thời gian không hợp lệ':'';\r\n  scope.rows=scope.filterError?[]:(scope.m.history||[]).filter(function(r){return r.timestamp>=a&&r.timestamp<=b});\r\n  scope.events=scope.filterError?[]:(scope.m.events||[]).filter(function(r){return r.timestamp>=a&&r.timestamp<=b});\r\n  scope.analytics=window.sv3Analytics(scope.rows,scope.m.stale,scope.m.status,15000);\r\n  scope.chart=window.sv3Chart(scope.rows,scope.chartMetric);scope.chartUnit=scope.chartMetrics.find(function(metric){return metric.key===scope.chartMetric}).label;\r\n };\r\n scope.queryHistory=function(){scope.refresh();if(!scope.filterError)scope.send({topic:'ui/history',payload:{from:scope.from.getTime(),to:scope.to.getTime()}})};\r\n function csv(name,headers,data){var txt=window.sv3CSV(headers,data),blob=new Blob([txt],{type:'text/csv;charset=utf-8;'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(function(){URL.revokeObjectURL(url)},1000);scope.exportNotice='Đã xuất '+data.length+' dòng; nguồn '+scope.m.historySource;}\r\n scope.exportSamples=function(){scope.refresh();if(scope.rows.length)csv('SV3_du_lieu_'+scope.m.mode+'.csv',['Thời điểm ISO','Thiết bị','Khối lượng kg','Số lượng','Tồn %','Cân hợp lệ','Nguồn','Chế độ'],scope.rows.map(function(r){return [new Date(r.timestamp).toISOString(),r.device_id,r.weight_kg,r.stock_qty,r.stock_percent,r.sensor_ok,scope.m.historySource,scope.m.mode]}))};\r\n scope.exportEvents=function(){scope.refresh();if(scope.events.length)csv('SV3_su_kien_'+scope.m.mode+'.csv',['Thời điểm ISO','Thiết bị','Loại','Chi tiết','Chế độ'],scope.events.map(function(e){return [new Date(e.timestamp).toISOString(),e.device_id,e.kind,e.detail,e.mode]}))};\r\n scope.$watch('msg',function(msg){if(msg&&msg.payload&&msg.payload.history){scope.m=msg.payload;scope.updateScene();scope.updateGauges();scope.refresh()}},false);\r\n scope.updateGauges();\r\n scope.refresh();\r\n})(scope);\r\n</script>\r\n",
+    "storeOutMessages": true,
+    "fwdInMessages": false,
+    "resendOnRefresh": true,
+    "templateScope": "local",
+    "className": "sv3-final-card",
+    "x": 990,
+    "y": 80,
+    "wires": [
+      [
+        "sv3_final_engine"
+      ]
+    ]
+  },
+  {
+    "id": "sv3_final_command",
+    "type": "mqtt out",
+    "z": "sv3_final_tab",
+    "name": "Lệnh đến ESP32 (không retain)",
+    "topic": "",
+    "qos": "1",
+    "retain": "false",
+    "broker": "sv3_final_broker",
+    "x": 1000,
+    "y": 150,
+    "wires": []
+  },
+  {
+    "id": "sv3_final_log",
+    "type": "file",
+    "z": "sv3_final_tab",
+    "name": "Audit + samples JSONL (bổ trợ, không thay DB)",
+    "filename": "sv3-application.jsonl",
+    "filenameType": "str",
+    "appendNewline": true,
+    "createDir": true,
+    "overwriteFile": "false",
+    "encoding": "utf8",
+    "x": 1090,
+    "y": 210,
+    "wires": [
+      []
+    ]
+  },
+  {
+    "id": "sv3_final_debug",
+    "type": "debug",
+    "z": "sv3_final_tab",
+    "name": "Model SV3 (bật khi cần)",
+    "active": false,
+    "tosidebar": true,
+    "console": false,
+    "complete": "payload",
+    "targetType": "msg",
+    "x": 1000,
+    "y": 270,
+    "wires": []
+  },
+  {
+    "id": "sv3_final_history_request",
+    "type": "link out",
+    "z": "sv3_final_tab",
+    "name": "SV2 ← Yêu cầu lịch sử DB (nối SV2)",
+    "mode": "link",
+    "links": [],
+    "x": 955,
+    "y": 330,
+    "wires": []
+  },
+  {
+    "id": "sv3_final_history_response",
+    "type": "link in",
+    "z": "sv3_final_tab",
+    "name": "SV2 → sv3/history/response",
+    "links": [],
+    "x": 175,
+    "y": 330,
+    "wires": [
+      [
+        "sv3_final_engine"
+      ]
+    ]
+  },
+  {
+    "id": "sv3_final_catch",
+    "type": "catch",
+    "z": "sv3_final_tab",
+    "name": "Lỗi file/flow",
+    "scope": null,
+    "uncaught": false,
+    "x": 190,
+    "y": 390,
+    "wires": [
+      [
+        "sv3_final_errors"
+      ]
+    ]
+  },
+  {
+    "id": "sv3_final_errors",
+    "type": "debug",
+    "z": "sv3_final_tab",
+    "name": "LỖI SV3 — không bỏ qua lỗi lưu file",
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "complete": "true",
+    "targetType": "full",
+    "x": 540,
+    "y": 390,
+    "wires": []
+  },
+  {
+    "id": "sv3_final_note",
+    "type": "comment",
+    "z": "sv3_final_tab",
+    "name": "LIVE mặc định. Demo tách riêng. Nối DB với SV2 qua 2 link node; không có DB thì lịch sử phiên + JSONL.",
+    "x": 610,
+    "y": 450,
+    "wires": []
+  },
+  {
+    "id": "sv3_demo_full",
+    "type": "inject",
+    "z": "sv3_final_tab",
+    "name": "DỰ PHÒNG — Đầy80% (chỉ demo)",
+    "props": [
+      {
+        "p": "topic",
+        "vt": "str"
+      },
+      {
+        "p": "payload"
+      }
+    ],
+    "topic": "backup/demo",
+    "payload": "{\"device_id\":\"ESP32_SHELF_01\",\"weight_kg\":4,\"stock_qty\":20,\"capacity_weight_kg\":5,\"capacity_qty\":25,\"temperature\":27,\"humidity\":60,\"led_state\":false,\"buzzer_state\":false,\"anomaly\":false,\"control_mode\":\"AUTO\",\"uptime_s\":120,\"rssi\":-55}",
+    "payloadType": "json",
+    "repeat": "",
+    "once": false,
+    "x": 1030,
+    "y": 510,
+    "wires": [
+      [
+        "sv3_demo_router"
+      ]
+    ]
+  },
+  {
+    "id": "sv3_demo_warning",
+    "type": "inject",
+    "z": "sv3_final_tab",
+    "name": "DỰ PHÒNG — Lưu ý20% (chỉ demo)",
+    "props": [
+      {
+        "p": "topic",
+        "vt": "str"
+      },
+      {
+        "p": "payload"
+      }
+    ],
+    "topic": "backup/demo",
+    "payload": "{\"device_id\":\"ESP32_SHELF_01\",\"weight_kg\":1,\"stock_qty\":5,\"capacity_weight_kg\":5,\"capacity_qty\":25,\"temperature\":28,\"humidity\":61,\"led_state\":false,\"buzzer_state\":false,\"anomaly\":false,\"control_mode\":\"AUTO\",\"uptime_s\":120,\"rssi\":-55}",
+    "payloadType": "json",
+    "repeat": "",
+    "once": false,
+    "x": 1030,
+    "y": 570,
+    "wires": [
+      [
+        "sv3_demo_router"
+      ]
+    ]
+  },
+  {
+    "id": "sv3_demo_low",
+    "type": "inject",
+    "z": "sv3_final_tab",
+    "name": "DỰ PHÒNG — Sắp hết8% (chỉ demo)",
+    "props": [
+      {
+        "p": "topic",
+        "vt": "str"
+      },
+      {
+        "p": "payload"
+      }
+    ],
+    "topic": "backup/demo",
+    "payload": "{\"device_id\":\"ESP32_SHELF_01\",\"weight_kg\":0.4,\"stock_qty\":2,\"capacity_weight_kg\":5,\"capacity_qty\":25,\"temperature\":29,\"humidity\":62,\"led_state\":true,\"buzzer_state\":false,\"anomaly\":false,\"control_mode\":\"AUTO\",\"uptime_s\":120,\"rssi\":-55}",
+    "payloadType": "json",
+    "repeat": "",
+    "once": false,
+    "x": 1030,
+    "y": 630,
+    "wires": [
+      [
+        "sv3_demo_router"
+      ]
+    ]
+  },
+  {
+    "id": "sv3_demo_empty",
+    "type": "inject",
+    "z": "sv3_final_tab",
+    "name": "DỰ PHÒNG — Hết0% (chỉ demo)",
+    "props": [
+      {
+        "p": "topic",
+        "vt": "str"
+      },
+      {
+        "p": "payload"
+      }
+    ],
+    "topic": "backup/demo",
+    "payload": "{\"device_id\":\"ESP32_SHELF_01\",\"weight_kg\":0,\"stock_qty\":0,\"capacity_weight_kg\":5,\"capacity_qty\":25,\"temperature\":30,\"humidity\":63,\"led_state\":true,\"buzzer_state\":true,\"anomaly\":false,\"control_mode\":\"AUTO\",\"uptime_s\":120,\"rssi\":-55}",
+    "payloadType": "json",
+    "repeat": "",
+    "once": false,
+    "x": 1030,
+    "y": 690,
+    "wires": [
+      [
+        "sv3_demo_router"
+      ]
+    ]
+  },
+  {
+    "id": "sv3_demo_anomaly",
+    "type": "inject",
+    "z": "sv3_final_tab",
+    "name": "DỰ PHÒNG — Bất thường (chỉ demo)",
+    "props": [
+      {
+        "p": "topic",
+        "vt": "str"
+      },
+      {
+        "p": "payload"
+      }
+    ],
+    "topic": "backup/demo",
+    "payload": "{\"device_id\":\"ESP32_SHELF_01\",\"weight_kg\":2,\"stock_qty\":10,\"capacity_weight_kg\":5,\"capacity_qty\":25,\"temperature\":31,\"humidity\":64,\"led_state\":true,\"buzzer_state\":true,\"anomaly\":true,\"control_mode\":\"AUTO\",\"uptime_s\":120,\"rssi\":-55}",
+    "payloadType": "json",
+    "repeat": "",
+    "once": false,
+    "x": 1030,
+    "y": 750,
+    "wires": [
+      [
+        "sv3_demo_router"
+      ]
+    ]
+  },
+  {
+    "id": "sv3_demo_router",
+    "type": "function",
+    "z": "sv3_final_tab",
+    "name": "Demo: chọn chế độ thử, tuyệt đối không giả telemetry live",
+    "func": "return [[{topic:\"ui/mode\",payload:\"demo\"},{topic:\"demo/telemetry\",payload:msg.payload}]];",
+    "outputs": 1,
+    "noerr": 0,
+    "x": 640,
+    "y": 720,
+    "wires": [
+      [
+        "sv3_final_engine"
+      ]
+    ]
+  }
+]

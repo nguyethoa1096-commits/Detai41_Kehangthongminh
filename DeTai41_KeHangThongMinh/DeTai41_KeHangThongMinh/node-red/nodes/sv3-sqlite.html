@@ -1,0 +1,5 @@
+<script type="text/javascript">
+RED.nodes.registerType('sv3-sqlite-reader',{category:'storage',color:'#a8d6cf',defaults:{name:{value:'SV3 đọc SQLite của SV2'},mapping:{value:'database.json',required:true}},inputs:1,outputs:2,icon:'db.svg',label:function(){return this.name||'SV3 SQLite read-only';}});
+</script>
+<script type="text/html" data-template-name="sv3-sqlite-reader"><div class="form-row"><label for="node-input-name">Tên</label><input id="node-input-name"></div><div class="form-row"><label for="node-input-mapping">Mapping JSON</label><input id="node-input-mapping" placeholder="database.json"></div></script>
+<script type="text/html" data-help-name="sv3-sqlite-reader"><p>Đọc Sensor_Data/Alert_Logs ở chế độ read-only. Đầu vào sv3/history/request, đầu ra1:response, đầu ra2:error. Sửa database.json theo schema thật của SV2. Node.js24 có node:sqlite; không tạo database giả khi thiếu file.</p></script>
